@@ -85,3 +85,6 @@ python3 -m http.server -d web           # then open http://localhost:8000
 ## Experiments
 
 `experiments/` holds the Python reference implementation and the benchmarks used to design the format.
+
+## References
+For a lossy compression, see : https://github.com/jujumo/igz
