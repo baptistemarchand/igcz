@@ -1,0 +1,2 @@
+# The primer is part of the format: CRLF conversion on Windows would make incompatible files.
+experiments/primer.txt -text
