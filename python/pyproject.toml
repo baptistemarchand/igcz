@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "igcz"
-version = "0.3.1"
+version = "0.3.2"
 description = "Compact, byte-exact encoding of IGC flight logs (about 20x smaller than IGC). Native build of the Zig library."
 readme = "README.md"
 requires-python = ">=3.10"
