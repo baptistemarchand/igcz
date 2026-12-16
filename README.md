@@ -24,7 +24,7 @@ defer gpa.free(igc);
 Add it to your project:
 
 ```sh
-zig fetch --save git+https://github.com/baptistemarchand/igcz#v0.2.0
+zig fetch --save git+https://github.com/baptistemarchand/igcz#v0.3.1
 ```
 
 ```zig
