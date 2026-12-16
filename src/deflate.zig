@@ -33,17 +33,23 @@ pub fn compress(gpa: std.mem.Allocator, data: []const u8) error{OutOfMemory}![]u
     return gpa.dupe(u8, out.written()[primer_end..]);
 }
 
+/// Zig 0.16 inflate reads past its buffer when a stream ends in the middle of a symbol. With
+/// these extra bytes its 4-byte peeks always succeed inside valid data, and past them the input
+/// fails with ReadFailed, so the faulty end-of-stream path is never taken.
+const end_padding = 4;
+
 pub fn decompress(gpa: std.mem.Allocator, data: []const u8) error{ OutOfMemory, Corrupt }![]u8 {
     const stored_header = 5;
-    const input = try gpa.alloc(u8, stored_header + primer.len + data.len);
+    const input = try gpa.alloc(u8, stored_header + primer.len + data.len + end_padding);
     defer gpa.free(input);
     input[0] = 0; // not the final block, stored, padded to the byte boundary
     std.mem.writeInt(u16, input[1..3], primer.len, .little);
     std.mem.writeInt(u16, input[3..5], ~@as(u16, primer.len), .little);
     @memcpy(input[stored_header..][0..primer.len], primer);
-    @memcpy(input[stored_header + primer.len ..], data);
+    @memcpy(input[stored_header + primer.len ..][0..data.len], data);
+    @memset(input[input.len - end_padding ..], 0);
 
-    var in: std.Io.Reader = .fixed(input);
+    var in: std.Io.Reader = .{ .vtable = std.Io.Reader.failing.vtable, .buffer = input, .seek = 0, .end = input.len };
     const window = try gpa.alloc(u8, flate.max_window_len);
     defer gpa.free(window);
     var d: flate.Decompress = .init(&in, .raw, window);
@@ -53,6 +59,7 @@ pub fn decompress(gpa: std.mem.Allocator, data: []const u8) error{ OutOfMemory, 
         error.WriteFailed => error.OutOfMemory,
         error.ReadFailed => error.Corrupt,
     };
+    if (in.seek > input.len - end_padding) return error.Corrupt; // it only ended thanks to the padding
     return gpa.dupe(u8, out.written()[primer.len..]);
 }
 
@@ -78,4 +85,15 @@ test "common header text costs almost nothing" {
 
 test "garbage is an error, not a crash" {
     try testing.expectError(error.Corrupt, decompress(testing.allocator, &.{ 0xFF, 0xFF, 0xFF }));
+}
+
+test "a truncated stream is an error, not a crash" {
+    const gpa = testing.allocator;
+    // Long and varied enough to get a dynamic Huffman block.
+    var text: [4000]u8 = undefined;
+    var prng: std.Random.DefaultPrng = .init(1);
+    for (&text) |*c| c.* = 'A' + prng.random().uintLessThan(u8, 8) * prng.random().uintLessThan(u8, 8);
+    const packed_ = try compress(gpa, &text);
+    defer gpa.free(packed_);
+    for (0..packed_.len) |len| try testing.expectError(error.Corrupt, decompress(gpa, packed_[0..len]));
 }
