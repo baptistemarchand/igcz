@@ -50,6 +50,8 @@ pub fn build(b: *std.Build) void {
     update_web.addCopyFileToSource(wasm.getEmittedBin(), "web/igcz.wasm");
     b.step("wasm", "Build web/igcz.wasm for the browser converter").dependOn(&update_web.step);
 
-    const tests = b.addTest(.{ .root_module = igcz });
-    b.step("test", "Run the unit tests").dependOn(&b.addRunArtifact(tests).step);
+    const test_step = b.step("test", "Run the unit tests");
+    for ([_]*std.Build.Module{ igcz, exe.root_module }) |module| {
+        test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = module })).step);
+    }
 }

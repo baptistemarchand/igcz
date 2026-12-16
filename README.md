@@ -24,7 +24,7 @@ defer gpa.free(igc);
 Add it to your project:
 
 ```sh
-zig fetch --save git+https://github.com/baptistemarchand/igcz#v0.1.0
+zig fetch --save git+https://github.com/baptistemarchand/igcz#v0.2.0
 ```
 
 ```zig
@@ -64,10 +64,13 @@ It installs to `~/.local/bin` (set `IGCZ_INSTALL_DIR` to change it, `IGCZ_VERSIO
 zig build -Doptimize=ReleaseFast
 ./zig-out/bin/igcz encode flight.igc flight.igcz
 ./zig-out/bin/igcz decode flight.igcz flight.igc
-./zig-out/bin/igcz check flights/     # round trip every file, print sizes and speed
+./zig-out/bin/igcz decode flights/ decoded/   # a whole folder, on all processors
+./zig-out/bin/igcz check flights/              # round trip every file, print sizes and speed
 ```
 
 About 100 MB of IGC per second to encode and 200 MB/s to decode, on one thread.
+
+Decoding a folder recreates its tree in the output folder: each `x.igcz` becomes `x.igc`, any other file is copied. Files already there are overwritten. A file that fails is reported and the others go on; the exit code is then 1. The output folder cannot be the input folder or inside it.
 
 ## License
 

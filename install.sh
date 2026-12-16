@@ -3,7 +3,7 @@
 #
 #   curl -fsSL https://raw.githubusercontent.com/baptistemarchand/igcz/main/install.sh | sh
 #
-# IGCZ_VERSION=v0.1.0 pins a version; IGCZ_INSTALL_DIR changes the target (default ~/.local/bin).
+# IGCZ_VERSION=v0.2.0 pins a version; IGCZ_INSTALL_DIR changes the target (default ~/.local/bin).
 set -eu
 
 repo="baptistemarchand/igcz"

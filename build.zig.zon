@@ -1,6 +1,6 @@
 .{
     .name = .igcz,
-    .version = "0.1.0",
+    .version = "0.2.0",
     .fingerprint = 0xd4f21a760318b907,
     .minimum_zig_version = "0.16.0",
     .paths = .{
