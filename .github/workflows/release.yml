@@ -3,12 +3,17 @@ name: Release
 on:
   push:
     tags: ["v*"]
+  # A rehearsal: builds and tests the Python wheels, publishes nothing.
+  workflow_dispatch:
 
 permissions:
   contents: write
 
 jobs:
   release:
+    # Nothing is published unless the wheels work on every platform.
+    needs: python-test
+    if: startsWith(github.ref, 'refs/tags/')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -58,7 +63,6 @@ jobs:
       - run: cd npm && npm publish --access public
 
   python-wheels:
-    needs: release
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -71,6 +75,7 @@ jobs:
         with:
           python-version: "3.13"
       - name: Check that the package version matches the tag
+        if: startsWith(github.ref, 'refs/tags/')
         run: test "v$(python -c "import tomllib; print(tomllib.load(open('python/pyproject.toml', 'rb'))['project']['version'])")" = "$GITHUB_REF_NAME"
       - run: pip install build
       - name: Build a wheel for every target
@@ -88,6 +93,7 @@ jobs:
   python-test:
     needs: python-wheels
     strategy:
+      fail-fast: false
       matrix:
         os: [ubuntu-latest, ubuntu-24.04-arm, macos-latest, macos-15-intel, windows-latest, windows-11-arm]
     runs-on: ${{ matrix.os }}
@@ -109,7 +115,7 @@ jobs:
         run: docker run --rm -v "$PWD:/w:ro" -w /w python:3.13-alpine sh -c "pip install --no-index --find-links dist igcz && python python/tests/test_igcz.py"
 
   pypi:
-    needs: python-test
+    needs: release
     runs-on: ubuntu-latest
     permissions:
       id-token: write
