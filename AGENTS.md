@@ -8,6 +8,7 @@ IGCZ: a compact, byte-exact encoding of IGC flight logs (paragliding GPS tracks)
 - `src/`: Zig library (`igcz.zig`) and CLI (`main.zig`). Must read and write the same files as the Python one.
 - `web/`: static converter page for GitHub Pages, runs `src/wasm.zig` (built by `zig build wasm`, not committed).
 - `npm/`: the `@baptistemrchnd/igcz` npm package, a JS wrapper around the same wasm (`npm run build` there embeds it, `npm test` cross-checks with the Zig CLI). Its `version` must equal the release tag.
+- `python/`: the `igcz` PyPI package, a `ctypes` wrapper around `src/capi.zig`. `hatch_build.py` builds one wheel per platform (`IGCZ_TARGET`). Its `version` must equal the release tag. Wheels only, no sdist.
 - `experiments/primer.txt`: deflate preset dictionary, shared by both (embedded in Zig via `build.zig`).
 
 ## Commands
@@ -17,6 +18,7 @@ zig build test                                   # Zig tests (Zig 0.16, std.Io A
 zig build -Doptimize=ReleaseFast                 # CLI in zig-out/bin/igcz
 ./zig-out/bin/igcz check <files or folders>      # round trip + sizes + speed, reads .gz
 zig build wasm                                   # web/igcz.wasm for the browser converter
+zig build python && PYTHONPATH=python/src python3 python/tests/test_igcz.py   # PyPI package, cross-checked with experiments/
 cd experiments && python3 -m unittest            # Python tests (no -I: it breaks local imports)
 cd experiments && python3 bench.py --corpus --sample 1000   # results/corpus/summary.md
 ```

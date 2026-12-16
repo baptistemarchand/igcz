@@ -50,6 +50,21 @@ const igc = await decode(packed);
 
 It is the same WebAssembly build as the web converter, packed in one ES module. See [`npm/`](npm/README.md).
 
+## Python
+
+```sh
+pip install igcz
+```
+
+```python
+import igcz
+
+packed = igcz.encode(igc_bytes)
+igc = igcz.decode(packed)
+```
+
+It is a native build of the Zig library, with wheels for Linux, macOS and Windows. See [`python/`](python/README.md).
+
 ## Command line
 
 Install on Linux or macOS:

@@ -56,3 +56,67 @@ jobs:
       # Trusted publishing (OIDC) needs npm 11.5.1 or later; no token is stored anywhere.
       - run: npm install -g npm@latest
       - run: cd npm && npm publish --access public
+
+  python-wheels:
+    needs: release
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: mlugg/setup-zig@v2
+        with:
+          version: 0.16.0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Check that the package version matches the tag
+        run: test "v$(python -c "import tomllib; print(tomllib.load(open('python/pyproject.toml', 'rb'))['project']['version'])")" = "$GITHUB_REF_NAME"
+      - run: pip install build
+      - name: Build a wheel for every target
+        run: |
+          set -eu
+          for t in x86_64-linux aarch64-linux x86_64-macos aarch64-macos x86_64-windows aarch64-windows; do
+            IGCZ_TARGET="$t" python -m build --wheel python
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wheels
+          path: python/dist/*.whl
+          if-no-files-found: error
+
+  python-test:
+    needs: python-wheels
+    strategy:
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm, macos-latest, macos-15-intel, windows-latest, windows-11-arm]
+    runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - uses: actions/download-artifact@v4
+        with:
+          name: wheels
+          path: dist
+      - run: pip install --no-index --find-links dist igcz
+      - run: python python/tests/test_igcz.py
+      - name: Test on musl
+        if: runner.os == 'Linux'
+        run: docker run --rm -v "$PWD:/w:ro" -w /w python:3.13-alpine sh -c "pip install --no-index --find-links dist igcz && python python/tests/test_igcz.py"
+
+  pypi:
+    needs: python-test
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: wheels
+          path: dist
+      # Trusted publishing (OIDC): no token is stored anywhere.
+      - uses: pypa/gh-action-pypi-publish@release/v1

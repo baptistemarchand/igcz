@@ -1,0 +1,5 @@
+src/igcz/*.so
+src/igcz/*.dylib
+src/igcz/*.dll
+src/igcz/*.pdb
+dist/

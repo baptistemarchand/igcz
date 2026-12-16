@@ -50,6 +50,22 @@ pub fn build(b: *std.Build) void {
     update_web.addCopyFileToSource(wasm.getEmittedBin(), "web/igcz.wasm");
     b.step("wasm", "Build web/igcz.wasm for the browser converter").dependOn(&update_web.step);
 
+    // The Python package: `zig build python` writes the shared library next to its module.
+    const capi = b.addLibrary(.{
+        .name = "igcz",
+        .linkage = .dynamic,
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("src/capi.zig"),
+            .target = target,
+            .optimize = optimize,
+            .strip = optimize != .Debug,
+            .imports = &.{.{ .name = "igcz", .module = igcz }},
+        }),
+    });
+    const update_python = b.addUpdateSourceFiles();
+    update_python.addCopyFileToSource(capi.getEmittedBin(), b.fmt("python/src/igcz/{s}", .{capi.out_filename}));
+    b.step("python", "Build the shared library of the Python package").dependOn(&update_python.step);
+
     const test_step = b.step("test", "Run the unit tests");
     for ([_]*std.Build.Module{ igcz, exe.root_module }) |module| {
         test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = module })).step);
