@@ -8,7 +8,7 @@ A compact file format for IGC flight logs (20x smaller than IGC).
 - Each column guesses the next value from the previous ones, and an adaptive arithmetic coder stores the errors (often well under one bit).
 - Every other line (headers, events, signature) is deflated with a preset dictionary of common header text.
 
-The layout is described at the top of [`src/igcz.zig`](src/igcz.zig). [`docs/b-record-coding.html`](docs/b-record-coding.html) explains the coding of the fixes with diagrams, for every implementation: the guess, the questions asked for one error, and how the answers become bits.
+The layout is described at the top of [`src/igcz.zig`](src/igcz.zig). [`docs/b-record-coding.html`](docs/b-record-coding.html) explains the coding of the fixes with diagrams, for every implementation: the guess, the questions asked for one error, and how the answers become bits. [`docs/v7-changes.html`](docs/v7-changes.html) does the same for what the research version 7 changes.
 
 ## Zig library
 
@@ -57,14 +57,26 @@ About 150 MB of IGC per second to encode and 190 MB/s to decode, on one thread.
 
 ### Research: version 7
 
-The `v7-research` branch adds an experimental version 7, written by `igcz::encode_v7` (or `igcz encode --v7`) and read by the Rust implementation only. The Zig, Python and JavaScript ones do not know it, and `encode` still writes version 6. Two changes, both in the coded part:
+The `v7-research` branch adds an experimental version 7, written by `igcz::encode_v7` (or `igcz encode --v7`) and read by the Rust implementation only. The Zig, Python and JavaScript ones do not know it, and `encode` still writes version 6. The questions asked for one error and the range coder are the same; what changes:
 
-- latitude and longitude are guessed together: the last move, turned by half of the last turn (which follows a glider circling in a thermal) and scaled when the time between fixes changes (same speed, not same move), in whole numbers only. The encoder tries with and without each and keeps the smallest for the flight; the size of the time step also picks the learned odds;
-- the GNSS altitude also learns from the size of the pressure altitude's error on the same fix.
+- latitude and longitude are guessed together: the last move, turned by half of the last turn (which follows a glider circling in a thermal) and scaled when the time between fixes changes (same speed, not same move), in whole numbers only. The encoder tries with and without each and keeps the smallest for the flight;
+- every column starts from odds learned on 20,000 other flights (a table of 33 kB, part of the format), not from 50%, and its odds move faster on their first answers;
+- more things pick the set of odds: the time step and the direction of the last altitude change for the position, the last change of the column for the altitudes, the pressure altitude's error on the same fix for the GNSS altitude.
 
-On the 184,287 flights of the FFVL corpus, every file round trips and the total is 2.43% smaller (24.82x instead of 24.21x); 86% of the flights get smaller, 11% larger (4.9% at worst). Encoding takes about twice as long (the track is coded five times), decoding about 20% longer.
+Benchmark on the 184,287 flights of the FFVL corpus (64.1 GB of IGC), every file decoding back to the same bytes:
 
-[`docs/b-record-coding.html`](docs/b-record-coding.html) marks what version 7 changes in the coding of the fixes. `cargo run --release --features research --bin corpus_v7 -- <folder of .igcz>` repeats the corpus test, and `--bin joint` and `--bin timestep` the measurements that led to these changes.
+| | Version 6 | Version 7 |
+|---|---|---|
+| Total size | 2,648 MB | 2,538 MB (4.19% smaller) |
+| Times smaller than IGC | 24.21 | 25.27 |
+| Flights that get smaller | | 184,280; 6 the same, 1 larger (+0.31%) |
+| Encoding, MB of IGC per second, one thread | 135 | 58 |
+| Decoding, MB of IGC per second, one thread | 170 | 127 |
+| Command line tool | 765 kB | 818 kB |
+
+The gain is the same (4.19%) on the 164,287 flights that the table was not learned on. Encoding is slower because the position is coded five times. Speeds were measured together on 400 flights, on a machine that was not idle: compare the two columns, not with the figure above.
+
+[`docs/v7-changes.html`](docs/v7-changes.html) explains each change with diagrams, its share of the gain and the layout of the table. `cargo run --release --features research --bin corpus_v7 -- <folder of .igcz>` repeats the benchmark, `--bin prefill_alt` learns the table again and compares the ways to start the odds, and `--bin joint` and `--bin timestep` repeat the earlier measurements that led to these changes.
 
 ## JavaScript
 

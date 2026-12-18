@@ -4,10 +4,10 @@ IGCZ: a compact, byte-exact encoding of IGC flight logs (paragliding GPS tracks)
 
 ## Layout
 
-- `docs/`: `b-record-coding.html`, the coding of the fixes explained with diagrams (self-contained page, no build). Shared by all implementations: update it when the coding changes.
+- `docs/`: `b-record-coding.html`, the coding of the fixes in version 6 explained with diagrams, and `v7-changes.html`, what the research version 7 changes (self-contained pages, no build). Shared by all implementations: update them when the coding changes.
 - `experiments/`: Python reference implementation and analysis tools. `igcz.py` defines the format.
 - `src/`: Zig library (`igcz.zig`) and CLI (`main.zig`). Must read and write the same files as the Python one.
-- `rust/`: Rust library (`src/lib.rs`, one file per Zig module) and CLI (`src/main.rs`), a port of `src/`. Must read and write the same files as the other two. Deflate is `miniz_oxide`; `decode` has a memory limit (1 GB by default) in place of the Zig allocator cap. On the `v7-research` branch only: `encode_v7` writes an experimental version 7 that only the Rust decoder reads (see the README); `encode` and the other implementations stay on version 6. Experiments live behind the `research` feature (`src/research.rs`, `src/bin/`).
+- `rust/`: Rust library (`src/lib.rs`, one file per Zig module) and CLI (`src/main.rs`), a port of `src/`. Must read and write the same files as the other two. Deflate is `miniz_oxide`; `decode` has a memory limit (1 GB by default) in place of the Zig allocator cap. On the `v7-research` branch only: `encode_v7` writes an experimental version 7 that only the Rust decoder reads (see the README); `encode` and the other implementations stay on version 6. Its starting odds are `src/prefill_v7.bin` (part of the format; `--bin prefill_alt` writes it, then `--bin corpus_v7` must be run again). Experiments live behind the `research` feature (`src/research.rs`, `src/bin/`).
 - `web/`: static converter page for GitHub Pages, runs `src/wasm.zig` (built by `zig build wasm`, not committed).
 - `npm/`: the `@baptistemrchnd/igcz` npm package, a JS wrapper around the same wasm (`npm run build` there embeds it, `npm test` cross-checks with the Zig CLI). Its `version` must equal the release tag.
 - `python/`: the `igcz` PyPI package, a `ctypes` wrapper around `src/capi.zig`. `hatch_build.py` builds one wheel per platform (`IGCZ_TARGET`). Its `version` must equal the release tag. Wheels only, no sdist.

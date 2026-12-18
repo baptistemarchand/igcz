@@ -70,7 +70,8 @@
 <h1>How IGCZ compresses B records</h1>
 <p class="sub">The fixes of a flight (B records) are about 98% of an IGCZ file. Each field is guessed from the
 previous fixes; only the error of the guess is stored, as a few yes/no answers whose cost depends on how
-surprising they are. Parts marked <span class="v7">v7</span> are the research changes; the rest is format v6.</p>
+surprising they are. This page describes format version 6, the one every implementation reads and writes.
+What the research version 7 changes is in <a href="v7-changes.html">v7-changes.html</a>.</p>
 
 <h2>1. From a B record to bytes</h2>
 <div class="card">
@@ -87,104 +88,27 @@ surprising they are. Parts marked <span class="v7">v7</span> are the research ch
   <div class="steps">
     <div><b>Columns</b>Each field becomes a column of whole numbers, one value per fix.</div>
     <div class="arrow">→</div>
-    <div><b>Guess</b>The next value is guessed from the values before it (part 2 for the position).</div>
+    <div><b>Guess</b>The next value is guessed from the values before it The first values of a column are guessed from 0.</div>
     <div class="arrow">→</div>
     <div><b>Error</b>actual − guess. Usually 0 or very small.</div>
     <div class="arrow">→</div>
     <div><b>Context</b>The last two errors choose which set of learned odds to use.</div>
     <div class="arrow">→</div>
-    <div><b>Questions</b>The error is spelled as yes/no answers (part 3).</div>
+    <div><b>Questions</b>The error is spelled as yes/no answers (part 2).</div>
     <div class="arrow">→</div>
-    <div><b>Bytes</b>Each answer narrows an interval; the bytes name a point in it (part 4).</div>
+    <div><b>Bytes</b>Each answer narrows an interval; the bytes name a point in it (part 3).</div>
   </div>
   <table>
     <tr><th>Column</th><th>Guess</th><th>Context (which odds)</th></tr>
     <tr><td>Time</td><td>same change as last time</td><td>size of the last two errors (8 sets)</td></tr>
-    <tr><td>Latitude, longitude</td><td>v6: same change as last time, each on its own<br>
-      <span class="v7">v7</span> both together: the last move, turned by half of the last turn,<br>
-      and scaled when the time between fixes changes (same speed).<br>The encoder keeps what is smallest for the flight (two bits say which)</td><td>size of the last two errors<br>
-      <span class="v7">v7</span> × size of the time step (8 × 4 sets each)</td></tr>
+    <tr><td>Latitude, longitude</td><td>same change as last time, each on its own</td><td>size of the last two errors (8 sets)</td></tr>
     <tr><td>Pressure altitude</td><td>same change as last time</td><td>size of the last two errors (8 sets)</td></tr>
-    <tr><td>GNSS altitude</td><td>same change as last time</td><td>size of the last two errors<br>
-      <span class="v7">v7</span> × size of the pressure altitude's error on the same fix (8 × 4 sets)</td></tr>
+    <tr><td>GNSS altitude</td><td>same change as last time</td><td>size of the last two errors (8 sets)</td></tr>
     <tr><td>Extension fields</td><td>same value as last time</td><td>size of the last two errors (8 sets)</td></tr>
   </table>
 </div>
 
-<h2>2. The guess for the position <span class="v7">v7</span></h2>
-<p class="sub">Latitude and longitude are guessed together, from the last two moves. The turn measured between them is
-carried on to the next move at half strength: a pilot who is turning keeps turning, but part of the measured angle
-is GPS noise. Longitudes are first multiplied by the cosine of the latitude, so that the angle is the one on the ground.</p>
-<div class="card">
-  <div class="legend">
-    <span><i style="background:var(--ink);border-radius:50%"></i>recorded fix</span>
-    <span><i style="border:2px solid var(--v7);border-radius:50%"></i>v7 guess</span>
-    <span><i style="border:1.5px dashed var(--ink2);border-radius:50%"></i>other guesses</span>
-  </div>
-<svg viewBox="0 0 980 490" role="img" aria-label="How the next position is guessed from the last three fixes">
-  <path class="track" d="M40.0 440.0L227.1 407.0L349.2 261.5"/>
-  <path class="ext" d="M227.1 407.0L320.7 390.5"/>
-  <path class="ext" d="M349.2 261.5L471.4 115.9"/>
-  <path class="ext" d="M349.2 261.5L349.2 71.5"/>
-  <path class="g7" d="M349.2 261.5L414.2 82.9"/>
-  <path class="ang" d="M278.3 398.0A52 52 0 0 0 260.5 367.2"/>
-  <path class="ang" d="M396.8 204.8A74 74 0 0 0 374.6 191.9"/>
-  <text x="288" y="376" text-anchor="middle">θ</text>
-  <text x="395" y="186" text-anchor="middle">θ/2</text>
-  <circle class="fix" cx="40.0" cy="440.0" r="5"/><circle class="fix" cx="227.1" cy="407.0" r="5"/><circle class="fix" cx="349.2" cy="261.5" r="5"/>
-  <circle class="ghost" cx="471.4" cy="115.9" r="5"/><circle class="ghost" cx="349.2" cy="71.5" r="5"/><circle class="ring" cx="414.2" cy="82.9" r="6"/><circle class="fix" cx="423.2" cy="94.9" r="4"/>
-  <text x="34" y="464">fix n−3</text>
-  <text x="231" y="431">fix n−2</text>
-  <text x="361" y="267">fix n−1</text>
-  <text class="dim" x="134" y="446" text-anchor="middle">move d2</text>
-  <text class="dim" x="276" y="334" text-anchor="end">move d1</text>
-  <text x="483" y="136">v6: same move</text>
-  <text class="dim" x="483" y="153">turn forgotten</text>
-  <text x="337" y="69" text-anchor="end">whole turn θ</text>
-  <text class="dim" x="337" y="86" text-anchor="end">follows the GPS noise: +2.3%</text>
-  <text x="418" y="53" style="font-weight:600">v7: half of the turn</text>
-  <text class="dim" x="418" y="70">−1.7% on the position</text>
-  <text x="433" y="101">actual fix</text>
-
-  <rect class="box" x="610" y="14" width="350" height="44" rx="6"/>
-  <text x="785" y="41" text-anchor="middle">last move d1 = fix n−1 − fix n−2</text>
-  <path class="edge" d="M785 58V92"/>
-  <rect class="new" x="610" y="94" width="350" height="84" rx="6"/>
-  <text x="624" y="117" style="font-weight:600">Turn (flag 1 of the flight)</text>
-  <text x="624" y="138">rotate d1 by half the angle from d2 to d1</text>
-  <text class="dim" x="624" y="160">kept as is after a stop, a jump (9 km) or a U-turn</text>
-  <path class="edge" d="M785 178V212"/>
-  <rect class="new" x="610" y="214" width="350" height="84" rx="6"/>
-  <text x="624" y="237" style="font-weight:600">Speed (flag 2 of the flight)</text>
-  <text x="624" y="258">multiply by time step ÷ last time step</text>
-  <text class="dim" x="624" y="280">only if both steps are 1 to 60 s and differ</text>
-  <path class="edge" d="M785 298V332"/>
-  <rect class="box" x="610" y="334" width="350" height="44" rx="6"/>
-  <text x="785" y="361" text-anchor="middle">guess = fix n−1 + move</text>
-  <path class="edge" d="M785 378V412"/>
-  <rect class="q" x="610" y="414" width="350" height="62" rx="6"/>
-  <text x="785" y="438" text-anchor="middle">error = actual fix − guess</text>
-  <text class="dim" x="785" y="458" text-anchor="middle">latitude error, then longitude error (part 3)</text>
-</svg>
-<svg viewBox="0 0 980 120" role="img" aria-label="The guess when the time between fixes changes" style="margin-top:8px;border-top:1px solid var(--line)">
-  <path class="track" d="M60 62H300"/><path class="ext" d="M300 62H540"/>
-  <circle class="fix" cx="60.0" cy="62.0" r="5"/><circle class="fix" cx="140.0" cy="62.0" r="5"/><circle class="fix" cx="220.0" cy="62.0" r="5"/><circle class="fix" cx="300.0" cy="62.0" r="5"/>
-  <circle class="ghost" cx="380.0" cy="62.0" r="5"/><circle class="ring" cx="540.0" cy="62.0" r="6"/><circle class="fix" cx="525.0" cy="62.0" r="4"/>
-  <text class="dim" x="100" y="50" text-anchor="middle">1 s</text><text class="dim" x="180" y="50" text-anchor="middle">1 s</text>
-  <text class="dim" x="260" y="50" text-anchor="middle">1 s</text><text x="420" y="50" text-anchor="middle">3 s without a fix</text>
-  <text x="300" y="88" text-anchor="middle">fix n−1</text>
-  <text x="380" y="88" text-anchor="middle">v6: same move</text>
-  <text x="540" y="88" text-anchor="middle" style="font-weight:600">v7: same speed</text>
-  <text class="dim" x="540" y="105" text-anchor="middle">move × 3 ÷ 1</text>
-  <text class="dim" x="624" y="50">The size of the time step (1 s, 2–3 s, 4–9 s,</text>
-  <text class="dim" x="624" y="68">10 s or more) also picks the set of odds:</text>
-  <text class="dim" x="624" y="86">after a long step the error is larger.</text>
-</svg>
-</div>
-<p class="sub">The two flags are chosen once per flight: the encoder codes the positions four times and keeps the smallest
-result. Everything is computed in whole numbers, so that every decoder finds the same guess.</p>
-
-<h2>3. The questions for one error</h2>
+<h2>2. The questions for one error</h2>
 <p class="sub">Every question box has its own learned odds, kept separately for each context. After each answer the
 odds move 1/32 of the way towards it, in the encoder and the decoder alike, so nothing about them is stored.</p>
 <div class="card">
@@ -240,16 +164,10 @@ odds move 1/32 of the way towards it, in the encoder and the decoder alike, so n
   <rect class="end" x="90" y="394" width="170" height="44" rx="22"/>
   <text x="175" y="421" text-anchor="middle">done</text>
 
-  <rect class="new" x="10" y="230" width="330" height="118" rx="6"/>
-  <text x="24" y="254" style="font-weight:600">v7: what changes around this tree</text>
-  <text x="24" y="276">• Latitude and longitude: the guess follows half</text>
-  <text x="34" y="293">of the last turn and the time between fixes;</text>
-  <text x="34" y="310">4 times more contexts (size of the time step).</text>
-  <text x="24" y="334">• GNSS altitude: 4 times more contexts.</text>
 </svg>
 </div>
 
-<h2>4. One real error, answer by answer</h2>
+<h2>3. One real error, answer by answer</h2>
 <p class="sub">Fix 6251 of a 2023 flight from the corpus. The pressure altitude went 370, 364, then 364 m.
 The guess “same change as last time” said 358, so the error is +6: an unusually large one for this column.</p>
 <div class="card">
