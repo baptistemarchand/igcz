@@ -16,6 +16,7 @@ igc = igcz.decode(packed)  # the exact original bytes
 ```
 
 - `encode(igc)` and `decode(igcz)` take `bytes`, `bytearray` or `memoryview` and return `bytes`. Text is refused: read the file in binary mode.
+- `encode_v7(igc)` is `encode` in the research format (version 7): a file about 4% smaller, that `decode` also reads.
 - Anything that is not a regular B-line is kept as raw text, so any input round trips. One exception: a flight whose clock jumps back past midnight is refused.
 - `FORMAT_VERSION` is the IGCZ format version of this build. Files from another version are refused.
 - Failures raise `IgczError` (a `ValueError`) whose `code` is `NotIgcz`, `UnsupportedVersion`, `Corrupt`, `MidnightRollover`, `NumberTooLarge` or `OutOfMemory`.

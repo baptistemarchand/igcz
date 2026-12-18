@@ -1,0 +1,50 @@
+[package]
+name = "igcz"
+version = "0.3.2"
+edition = "2024"
+description = "IGCZ: a compact, byte-exact encoding of IGC flight logs"
+license = "0BSD"
+repository = "https://github.com/baptistemarchand/igcz"
+# The primer is read from ../experiments, outside the crate.
+publish = false
+
+[features]
+default = ["cli"]
+# The command line tool. Library users can turn it off: `default-features = false`.
+cli = ["dep:rayon", "dep:flate2"]
+# Experiments on the coder: `cargo run --release --features research --bin joint` (or `corpus_v7`).
+research = ["dep:rayon"]
+
+[dependencies]
+miniz_oxide = "0.9"
+rayon = { version = "1", optional = true }
+flate2 = { version = "1", optional = true }
+
+[[bin]]
+name = "igcz"
+path = "src/main.rs"
+required-features = ["cli"]
+
+[[bin]]
+name = "corpus_v7"
+path = "src/bin/corpus_v7.rs"
+required-features = ["research"]
+
+[[bin]]
+name = "joint"
+path = "src/bin/joint.rs"
+required-features = ["research"]
+
+[[bin]]
+name = "timestep"
+path = "src/bin/timestep.rs"
+required-features = ["research"]
+
+[[bin]]
+name = "prefill_alt"
+path = "src/bin/prefill_alt.rs"
+required-features = ["research"]
+
+[profile.release]
+lto = true
+codegen-units = 1

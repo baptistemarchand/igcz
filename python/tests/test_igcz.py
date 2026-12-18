@@ -43,6 +43,13 @@ class IgczTest(unittest.TestCase):
         self.assertLess(len(packed), len(igc) / 2)
         self.assertEqual(igcz.decode(packed), igc)
 
+    def test_the_research_version_7_round_trips_and_is_smaller(self):
+        igc = synthetic()
+        packed = igcz.encode_v7(igc)
+        self.assertEqual(packed[4], 7)
+        self.assertLess(len(packed), len(igcz.encode(igc)))
+        self.assertEqual(igcz.decode(packed), igc)
+
     def test_any_bytes_survive(self):
         for igc in (b"", b"not an igc file", b"B\n\n\r\nB1", b"nul \0 inside", bytes(range(256))):
             self.assertEqual(igcz.decode(igcz.encode(igc)), igc)
@@ -79,6 +86,9 @@ class IgczTest(unittest.TestCase):
         for igc in [synthetic(), b"", *corpus_flights(10)]:
             self.assertEqual(reference.decode(igcz.encode(igc)), igc)
             self.assertEqual(igcz.decode(reference.encode(igc)), igc)
+            # The same two ways with the research version 7.
+            self.assertEqual(reference.decode(igcz.encode_v7(igc)), igc)
+            self.assertEqual(igcz.decode(reference.encode_v7(igc)), igc)
 
 
 if __name__ == "__main__":

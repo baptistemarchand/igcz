@@ -11,6 +11,7 @@ pub fn build(b: *std.Build) void {
     });
     // Shared with the Python reference implementation: one primer, one format.
     igcz.addAnonymousImport("primer", .{ .root_source_file = b.path("experiments/primer.txt") });
+    igcz.addAnonymousImport("prefill", .{ .root_source_file = b.path("experiments/prefill_v7.bin") });
 
     const exe = b.addExecutable(.{
         .name = "igcz",
@@ -35,6 +36,7 @@ pub fn build(b: *std.Build) void {
         .optimize = .ReleaseSmall,
     });
     wasm_igcz.addAnonymousImport("primer", .{ .root_source_file = b.path("experiments/primer.txt") });
+    wasm_igcz.addAnonymousImport("prefill", .{ .root_source_file = b.path("experiments/prefill_v7.bin") });
     const wasm = b.addExecutable(.{
         .name = "igcz",
         .root_module = b.createModule(.{
