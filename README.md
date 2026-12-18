@@ -37,23 +37,55 @@ Requires Zig 0.16. No C dependencies.
 
 ## Rust
 
-```rust
-let packed = igcz::encode(igc_bytes)?;
-let igc = igcz::decode(&packed)?;
-```
+[`rust/`](rust) is a Rust implementation of the same format: pure Rust, no C dependencies. It reads and writes the same files as the Zig one.
 
-[`rust/`](rust) is a Rust implementation of the same format (pure Rust, no C dependencies), with the same command line tool:
-
-```sh
-cd rust && cargo build --release      # CLI in rust/target/release/igcz
-```
+Add the library to your project (without the dependencies of the command line tool):
 
 ```toml
-# Cargo.toml: the library alone, without the dependencies of the tool
+# Cargo.toml
 igcz = { git = "https://github.com/jujumo/igcz", branch = "rust", default-features = false }
 ```
 
-About 150 MB of IGC per second to encode and 190 MB/s to decode, on one thread.
+```rust
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let igc = std::fs::read("flight.igc")?;
+
+    let packed = igcz::encode(&igc)?;     // Vec<u8>, or an igcz::EncodeError
+    let back = igcz::decode(&packed)?;    // Vec<u8>, or an igcz::DecodeError
+    assert_eq!(back, igc);
+    Ok(())
+}
+```
+
+`decode` refuses a file that needs more than 1 GB of memory. Use `igcz::decode_with_limit(&packed, bytes)` to set another limit, for example on files you do not trust:
+
+```rust
+match igcz::decode_with_limit(&packed, 64 << 20) {
+    Ok(igc) => { /* the exact bytes of the .igc file */ }
+    Err(igcz::DecodeError::OutOfMemory) => { /* needs more than 64 MB */ }
+    Err(err) => { /* NotIgcz, UnsupportedVersion or Corrupt */ }
+}
+```
+
+The command line tool has the same commands, messages and exit codes as the [Zig one](#command-line). Install it in `~/.cargo/bin`:
+
+```sh
+cargo install --git https://github.com/jujumo/igcz --branch rust igcz
+```
+
+Or build it from source:
+
+```sh
+cd rust && cargo build --release      # writes rust/target/release/igcz
+./target/release/igcz encode flight.igc flight.igcz
+./target/release/igcz decode flight.igcz flight.igc
+./target/release/igcz decode flights/ decoded/   # a whole folder, on all processors
+./target/release/igcz check flights/              # round trip every file, print sizes and speed
+```
+
+Requires Rust 1.88 or later. About 150 MB of IGC per second to encode and 190 MB/s to decode, on one thread.
+
+Files from the Rust and the Zig tools are not the same bytes (their deflate implementations differ, by less than 0.1% in size), but each one decodes the files of the other.
 
 ## JavaScript
 
@@ -104,6 +136,8 @@ zig build -Doptimize=ReleaseFast
 ```
 
 About 100 MB of IGC per second to encode and 200 MB/s to decode, on one thread.
+
+The [Rust tool](#rust) has the same commands.
 
 Decoding a folder recreates its tree in the output folder: each `x.igcz` becomes `x.igc`, any other file is copied. Files already there are overwritten. A file that fails is reported and the others go on; the exit code is then 1. The output folder cannot be the input folder or inside it.
 
