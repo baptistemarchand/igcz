@@ -40,6 +40,11 @@ name = "timestep"
 path = "src/bin/timestep.rs"
 required-features = ["research"]
 
+[[bin]]
+name = "prefill_alt"
+path = "src/bin/prefill_alt.rs"
+required-features = ["research"]
+
 [profile.release]
 lto = true
 codegen-units = 1

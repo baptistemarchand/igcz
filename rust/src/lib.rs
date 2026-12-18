@@ -30,18 +30,23 @@
 //! ```
 //!
 //! Version 7 is research, written by `encode_v7` and read by this implementation only. The first
-//! part is the same; in the coded part the five fix columns become:
+//! part is the same. In the coded part the questions are the same, but every column starts from
+//! odds learned on other flights (`arith::Table`) and its odds move faster on their first
+//! answers. The five fix columns become:
 //!
 //! ```text
-//!     time                     as in version 6
+//!     time                     guess as in version 6
+//!     pressure_alt             guess as in version 6; the context also has the last change of
+//!                              the column (down 2+, down 1, level, up 1, up 2+)
+//!     gnss_alt                 the same, and the context also has the size of the pressure_alt
+//!                              error on the same fix
 //!     track guess              two plain bits: 1 = half of the last turn, 2 = same speed
 //!     lat and lng together     fix by fix; guess "same move as last time", turned by half of
 //!                              the last turn (arith::turn_guess) and scaled by the change of
 //!                              time step, as the two bits say; the context also has the size
-//!                              of the time step
-//!     pressure_alt             as in version 6
-//!     gnss_alt                 guess as in version 6; the context also has the size of the
-//!                              pressure_alt error on the same fix
+//!                              of the time step and the direction of the last change of the
+//!                              altitude (the pressure one, or the GNSS one when the pressure
+//!                              one is always 0)
 //! ```
 //!
 //! "Other lines" are every line that is not a regular B-line (headers, events, signature,
@@ -54,6 +59,7 @@
 //! ```
 
 pub mod arith;
+use arith::Table;
 pub mod bline;
 pub mod deflate;
 #[cfg(feature = "research")]
@@ -147,15 +153,24 @@ pub fn encode(igc: &[u8]) -> Result<Vec<u8>, EncodeError> {
     encode_as(igc, VERSION)
 }
 
-/// Research: like `encode`, with a file a little smaller that only this implementation reads.
+/// Research: like `encode`, with a smaller file that only this implementation reads.
 ///
+///   - every column starts from odds learned on other flights, and its odds move faster on their
+///     first answers;
 ///   - latitude and longitude are coded together. The guess can follow half of the last turn
 ///     (`arith::turn_guess`) and can keep the speed, not the move, when the time between fixes
-///     changes; the encoder tries the four combinations and says which in two bits. The context
-///     also has the size of the time step;
-///   - the GNSS altitude also learns from the size of the pressure altitude's error on the same fix.
+///     changes; the encoder tries the four combinations and says which in two bits;
+///   - the contexts know more: the time step and the direction of the last altitude change for
+///     the position, the last change of the column for the altitudes, and the size of the pressure
+///     altitude's error on the same fix for the GNSS altitude.
 pub fn encode_v7(igc: &[u8]) -> Result<Vec<u8>, EncodeError> {
     encode_as(igc, VERSION_7)
+}
+
+/// Version 7: the altitude whose changes the track looks at. Loggers without a pressure sensor
+/// write 0 everywhere; the GNSS altitude then takes its place.
+fn moving_altitude<'a>(pressure_alt: &'a [i64], gnss_alt: &'a [i64]) -> &'a [i64] {
+    if pressure_alt.iter().any(|&a| a != 0) { pressure_alt } else { gnss_alt }
 }
 
 fn track_guess(mode: u64) -> arith::TrackGuess {
@@ -202,19 +217,20 @@ fn encode_as(igc: &[u8], version: u8) -> Result<Vec<u8>, EncodeError> {
     if version == VERSION_7 {
         let [time, lat, lng, pressure_alt, gnss_alt] =
             fields.map(|field| fixes.iter().map(field).collect::<Vec<i64>>());
-        arith::write_column(&mut enc, &time, true)?;
+        arith::write_prefilled(&mut enc, &time, true, Table::Time)?;
+        arith::write_altitude(&mut enc, &pressure_alt, None)?;
+        arith::write_altitude(&mut enc, &gnss_alt, Some(&pressure_alt))?;
+        let alt = moving_altitude(&pressure_alt, &gnss_alt);
         // No guess wins on every track (the turn loses on coarse positions, for one): try the
         // four, and say which in two bits.
         let mut best = (usize::MAX, 0);
         for mode in 0..4 {
             let mut trial = arith::Encoder::new();
-            arith::write_track(&mut trial, &time, &lat, &lng, track_guess(mode))?;
+            arith::write_track(&mut trial, &time, &lat, &lng, alt, track_guess(mode))?;
             best = best.min((trial.finish().len(), mode));
         }
         enc.direct(best.1, 2);
-        arith::write_track(&mut enc, &time, &lat, &lng, track_guess(best.1))?;
-        arith::write_column(&mut enc, &pressure_alt, true)?;
-        arith::write_linked(&mut enc, &gnss_alt, &pressure_alt)?;
+        arith::write_track(&mut enc, &time, &lat, &lng, alt, track_guess(best.1))?;
     } else {
         let mut column: Vec<i64> = Vec::with_capacity(fixes.len());
         for field in fields {
@@ -223,12 +239,28 @@ fn encode_as(igc: &[u8], version: u8) -> Result<Vec<u8>, EncodeError> {
             arith::write_column(&mut enc, &column, true)?;
         }
     }
+    let v7 = version == VERSION_7;
     for column in &tail_columns {
-        arith::write_column(&mut enc, column, false)?;
+        write_plain(&mut enc, column, v7.then_some(Table::Tail))?;
     }
-    arith::write_column(&mut enc, &positions, false)?;
+    write_plain(&mut enc, &positions, v7.then_some(Table::Positions))?;
     out.0.extend_from_slice(&enc.finish());
     Ok(out.0)
+}
+
+/// A column guessed "same value as last time": as version 6, or from a table of version 7.
+fn write_plain(enc: &mut arith::Encoder, values: &[i64], table: Option<Table>) -> Result<(), arith::NumberTooLarge> {
+    match table {
+        Some(table) => arith::write_prefilled(enc, values, false, table),
+        None => arith::write_column(enc, values, false),
+    }
+}
+
+fn read_plain(dec: &mut arith::Decoder, count: usize, table: Option<Table>) -> Result<Vec<i64>, arith::Corrupt> {
+    match table {
+        Some(table) => arith::read_prefilled(dec, count, false, table),
+        None => arith::read_column(dec, count, false),
+    }
 }
 
 /// Rebuilds the exact bytes of the original .igc file, within `DEFAULT_MEMORY_LIMIT`.
@@ -270,18 +302,21 @@ pub fn decode_with_limit(data: &[u8], memory_limit: usize) -> Result<Vec<u8>, De
     let mut dec = arith::Decoder::new(data, r.pos);
     let mut columns: [Vec<i64>; 5] = Default::default();
     if version == VERSION_7 {
-        columns[0] = arith::read_column(&mut dec, count, true)?;
+        columns[0] = arith::read_prefilled(&mut dec, count, true, Table::Time)?;
+        columns[3] = arith::read_altitude(&mut dec, count, None)?;
+        columns[4] = arith::read_altitude(&mut dec, count, Some(&columns[3]))?;
         let how = track_guess(dec.direct(2));
-        (columns[1], columns[2]) = arith::read_track(&mut dec, &columns[0], how)?;
-        columns[3] = arith::read_column(&mut dec, count, true)?;
-        columns[4] = arith::read_linked(&mut dec, &columns[3])?;
+        let alt = moving_altitude(&columns[3], &columns[4]);
+        (columns[1], columns[2]) = arith::read_track(&mut dec, &columns[0], alt, how)?;
     } else {
         for column in &mut columns {
             *column = arith::read_column(&mut dec, count, true)?;
         }
     }
-    let (tail_text, tails) = decode_tails(&mut dec, count, fields.as_deref(), raw_text, &mut budget)?;
-    let positions = arith::read_column(&mut dec, other_count, false)?;
+    let v7 = version == VERSION_7;
+    let (tail_text, tails) =
+        decode_tails(&mut dec, count, fields.as_deref(), raw_text, v7.then_some(Table::Tail), &mut budget)?;
+    let positions = read_plain(&mut dec, other_count, v7.then_some(Table::Positions))?;
 
     budget.take(tail_text.len())?;
     let mut out: Vec<u8> = Vec::with_capacity(count * 45 + other_text.len() + tail_text.len() + 1024);
@@ -543,12 +578,13 @@ fn decode_tails(
     count: usize,
     fields: Option<&[Field]>,
     raw: Vec<u8>,
+    table: Option<Table>,
     budget: &mut Budget,
 ) -> Result<(Vec<u8>, Vec<Range<usize>>), DecodeError> {
     let mut tails = Vec::with_capacity(count);
     let Some(layout) = fields else {
         let mut offset = 0;
-        for n in arith::read_column(dec, count, false)? {
+        for n in read_plain(dec, count, table)? {
             let len = usize::try_from(n).map_err(|_| DecodeError::Corrupt)?;
             if len > raw.len() - offset {
                 return Err(DecodeError::Corrupt);
@@ -561,7 +597,7 @@ fn decode_tails(
 
     // Each tail is its first `present` fields: give every fix its slot in one buffer, then fill field by field.
     let mut present = Vec::with_capacity(count);
-    for n in arith::read_column(dec, count, false)? {
+    for n in read_plain(dec, count, table)? {
         present.push(usize::try_from(n).ok().filter(|&n| n <= layout.len()).ok_or(DecodeError::Corrupt)?);
     }
     let mut ends = Vec::with_capacity(layout.len() + 1); // where each field ends inside a tail
@@ -587,7 +623,7 @@ fn decode_tails(
         owners.clear();
         owners.extend(present.iter().enumerate().filter(|&(_, &n)| n > index).map(|(i, _)| i));
         if f.kind == FIELD_NUMBER {
-            let numbers = arith::read_column(dec, owners.len(), false)?;
+            let numbers = read_plain(dec, owners.len(), table)?;
             for (&i, &v) in owners.iter().zip(&numbers) {
                 text.clear();
                 bline::write_padded(&mut text, v, f.width);

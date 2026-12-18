@@ -311,6 +311,16 @@ fn version_7_round_trips_and_is_smaller_on_a_circling_flight() {
 }
 
 #[test]
+fn version_7_starts_from_learned_odds() {
+    // A minute of flight: too short to learn much, so the starting odds decide.
+    let igc: String = circling_flight().lines().take(62).map(|l| format!("{l}\n")).collect();
+    expect_round_trip(&igc);
+    let coded = |packed: Vec<u8>| packed.len() - encode(b"AXSR\nHFDTE130621\n").unwrap().len();
+    let (v6, v7) = (coded(encode(igc.as_bytes()).unwrap()), coded(encode_v7(igc.as_bytes()).unwrap()));
+    assert!(v7 * 100 < v6 * 90, "v6 {v6} bytes, v7 {v7} bytes for the fixes");
+}
+
+#[test]
 fn version_7_changes_only_the_coded_part() {
     let igc = with_header("\nB1159204549164N00614910EA011700130802507\nB1159214549168N00614909EA011680130602607\n");
     let (v6, v7) = (encode(igc.as_bytes()).unwrap(), encode_v7(igc.as_bytes()).unwrap());

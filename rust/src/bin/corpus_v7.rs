@@ -1,10 +1,14 @@
 //! Research: converts every .igcz file of a folder to version 7 and back, and compares with version 6.
 //!
-//!     cargo run --release --features research --bin corpus_v7 -- <folder of .igcz>
+//!     cargo run --release --features research --bin corpus_v7 -- <folder of .igcz> [list of flights]
+//!
+//! With a list of flights (the ones the table of version 7 was learned on, as `prefill_alt`
+//! writes it), the other flights are also counted apart.
 //!
 //! Each file is decoded to its IGC text, encoded again as version 6 and as version 7, and the
 //! version 7 file must decode to the same bytes. Nothing is written.
 
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::{Duration, Instant};
@@ -89,35 +93,13 @@ fn one(path: &Path) -> Totals {
     t
 }
 
-fn main() -> ExitCode {
-    let Some(folder) = std::env::args().nth(1) else {
-        eprintln!("usage: corpus_v7 <folder of .igcz>");
-        return ExitCode::from(2);
-    };
-    let mut files = Vec::new();
-    let mut pending = vec![PathBuf::from(folder)];
-    while let Some(dir) = pending.pop() {
-        for entry in std::fs::read_dir(&dir).expect("readable folder") {
-            let path = entry.expect("readable folder").path();
-            if path.is_dir() {
-                pending.push(path);
-            } else if path.extension().is_some_and(|e| e == "igcz") {
-                files.push(path);
-            }
-        }
-    }
-    let start = Instant::now();
-    let t = files.par_iter().map(|p| one(p)).reduce(Totals::default, Totals::add);
+fn report(t: &Totals) {
     let ok = t.smaller + t.same + t.larger;
     let mb = t.igc as f64 / 1e6;
     let speed = |d: Duration| mb / d.as_secs_f64();
     println!(
-        "{} files in {:.0} s: {ok} round trips exact, {} unreadable, {} refused, {} wrong",
-        t.files,
-        start.elapsed().as_secs_f64(),
-        t.unreadable,
-        t.refused,
-        t.wrong
+        "{} files: {ok} round trips exact, {} unreadable, {} refused, {} wrong",
+        t.files, t.unreadable, t.refused, t.wrong
     );
     println!("IGC  {:>14} bytes", t.igc);
     println!("v6   {:>14} bytes  {:.3}x", t.v6, t.igc as f64 / t.v6 as f64);
@@ -138,11 +120,48 @@ fn main() -> ExitCode {
         println!("worst flight for v7: {:+.2}%  {}", 100.0 * (ratio - 1.0), path.display());
     }
     println!(
-        "one thread, MB of IGC per second: encode v6 {:.0}, v7 {:.0}; decode v6 {:.0}, v7 {:.0}",
+        "MB of IGC per second and per thread: encode v6 {:.0}, v7 {:.0}; decode v6 {:.0}, v7 {:.0}",
         speed(t.times[0]),
         speed(t.times[1]),
         speed(t.times[2]),
         speed(t.times[3])
     );
+}
+
+fn main() -> ExitCode {
+    let Some(folder) = std::env::args().nth(1) else {
+        eprintln!("usage: corpus_v7 <folder of .igcz> [list of flights]");
+        return ExitCode::from(2);
+    };
+    let mut files = Vec::new();
+    let mut pending = vec![PathBuf::from(folder)];
+    while let Some(dir) = pending.pop() {
+        for entry in std::fs::read_dir(&dir).expect("readable folder") {
+            let path = entry.expect("readable folder").path();
+            if path.is_dir() {
+                pending.push(path);
+            } else if path.extension().is_some_and(|e| e == "igcz") {
+                files.push(path);
+            }
+        }
+    }
+    let learned: HashSet<PathBuf> = std::env::args()
+        .nth(2)
+        .map(|list| std::fs::read_to_string(list).expect("readable list").lines().map(PathBuf::from).collect())
+        .unwrap_or_default();
+    let start = Instant::now();
+    let both = || [Totals::default(), Totals::default()];
+    let [apart, known] = files
+        .par_iter()
+        .map(|p| if learned.contains(p) { [Totals::default(), one(p)] } else { [one(p), Totals::default()] })
+        .reduce(both, |[a, b], [c, d]| [a.add(c), b.add(d)]);
+    if !learned.is_empty() {
+        println!("flights that the table of version 7 was not learned on");
+        report(&apart);
+        println!("\nall flights");
+    }
+    let t = apart.add(known);
+    report(&t);
+    println!("in {:.0} s", start.elapsed().as_secs_f64());
     if t.unreadable + t.refused + t.wrong > 0 { ExitCode::from(1) } else { ExitCode::SUCCESS }
 }
