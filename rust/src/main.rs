@@ -15,6 +15,8 @@ use rayon::prelude::*;
 const USAGE: &str = "\
 usage:
   igcz encode <in.igc> <out.igcz>
+  igcz encode --v7 <in.igc> <out.igcz>
+                                   research format: a little smaller, read only by this program
   igcz decode <in.igcz> <out.igc>
   igcz decode <folder> <out folder>
                                    same tree with every .igcz decoded to .igc, other files copied
@@ -23,7 +25,11 @@ usage:
 ";
 
 fn main() -> ExitCode {
-    let args: Vec<OsString> = std::env::args_os().collect();
+    let mut args: Vec<OsString> = std::env::args_os().collect();
+    let v7 = args.len() == 5 && args[1] == "encode" && args[2] == "--v7";
+    if v7 {
+        args.remove(2);
+    }
     let command = args.get(1).and_then(|c| c.to_str()).unwrap_or("");
 
     if args.len() == 4 && command == "decode" && Path::new(&args[2]).is_dir() {
@@ -42,7 +48,7 @@ fn main() -> ExitCode {
     }
     if args.len() == 4 && (command == "encode" || command == "decode") {
         let (input, output) = (Path::new(&args[2]), Path::new(&args[3]));
-        return match convert(command == "encode", input, output) {
+        return match convert(command == "encode", v7, input, output) {
             Ok(()) => ExitCode::SUCCESS,
             Err((path, err)) => {
                 eprintln!("ERROR {}: {err}", path.display());
@@ -105,10 +111,11 @@ impl From<igcz::DecodeError> for Error {
 }
 
 /// Encodes or decodes one file. An error comes with the path it is about.
-fn convert<'a>(encode: bool, input: &'a Path, output: &'a Path) -> Result<(), (&'a Path, Error)> {
+fn convert<'a>(encode: bool, v7: bool, input: &'a Path, output: &'a Path) -> Result<(), (&'a Path, Error)> {
     let data = fs::read(input).map_err(|err| (input, err.into()))?;
     let converted = if encode {
-        igcz::encode(&data).map_err(|err| (input, Error::Encode(err)))?
+        let encode = if v7 { igcz::encode_v7 } else { igcz::encode };
+        encode(&data).map_err(|err| (input, Error::Encode(err)))?
     } else {
         igcz::decode(&data).map_err(|err| (input, Error::Decode(err)))?
     };

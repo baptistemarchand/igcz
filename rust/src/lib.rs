@@ -29,6 +29,19 @@
 //!     position of each other line (index of the fix it comes before)
 //! ```
 //!
+//! Version 7 is research, written by `encode_v7` and read by this implementation only. The first
+//! part is the same; in the coded part the five fix columns become:
+//!
+//! ```text
+//!     time                     as in version 6
+//!     turn flag                one plain bit
+//!     lat and lng together     fix by fix; guess "same speed, half of the last turn" if the flag
+//!                              is 1 (arith::turn_guess), "same change as last time" otherwise
+//!     pressure_alt             as in version 6
+//!     gnss_alt                 guess as in version 6; the context also has the size of the
+//!                              pressure_alt error on the same fix
+//! ```
+//!
 //! "Other lines" are every line that is not a regular B-line (headers, events, signature,
 //! malformed B-lines), kept as raw text with the index of the fix they come before.
 //!
@@ -41,6 +54,8 @@
 pub mod arith;
 pub mod bline;
 pub mod deflate;
+#[cfg(feature = "research")]
+pub mod research;
 pub mod varint;
 
 pub use bline::Fix;
@@ -50,6 +65,8 @@ use std::ops::Range;
 
 pub const MAGIC: &[u8; 4] = b"IGCZ";
 pub const VERSION: u8 = 6;
+/// Research, Rust only: version 6 with two changes in the coded part (see `encode_v7`).
+pub const VERSION_7: u8 = 7;
 
 /// What `decode` accepts to allocate for one file. A damaged file can claim billions of fixes:
 /// it must fail, not take the machine's memory. A 7 MB flight needs about 30 MB.
@@ -125,6 +142,20 @@ impl From<deflate::Error> for DecodeError {
 
 /// Encodes the bytes of an .igc file.
 pub fn encode(igc: &[u8]) -> Result<Vec<u8>, EncodeError> {
+    encode_as(igc, VERSION)
+}
+
+/// Research: like `encode`, with a file a little smaller that only this implementation reads.
+///
+///   - latitude and longitude are coded together, with the guess "same speed, half of the last
+///     turn" (`arith::turn_guess`) instead of "same change as last time" on each, when that is
+///     smaller for this flight (one bit says which);
+///   - the GNSS altitude also learns from the size of the pressure altitude's error on the same fix.
+pub fn encode_v7(igc: &[u8]) -> Result<Vec<u8>, EncodeError> {
+    encode_as(igc, VERSION_7)
+}
+
+fn encode_as(igc: &[u8], version: u8) -> Result<Vec<u8>, EncodeError> {
     let crlf = igc.windows(2).any(|w| w == b"\r\n");
     let mut fixes: Vec<Fix> = Vec::new();
     let mut others: Vec<&[u8]> = Vec::new();
@@ -145,7 +176,7 @@ pub fn encode(igc: &[u8]) -> Result<Vec<u8>, EncodeError> {
 
     let mut out = Out(Vec::with_capacity(igc.len() / 16 + 64));
     out.0.extend_from_slice(MAGIC);
-    out.0.push(VERSION);
+    out.0.push(version);
     out.num(i64::from(crlf));
 
     out.num(others.len() as i64);
@@ -160,12 +191,29 @@ pub fn encode(igc: &[u8]) -> Result<Vec<u8>, EncodeError> {
     let tail_columns = write_tail(&mut out, &fixes, &others);
 
     let mut enc = arith::Encoder::new();
-    let mut column: Vec<i64> = Vec::with_capacity(fixes.len());
     let fields: [fn(&Fix) -> i64; 5] = [|f| f.time, |f| f.lat, |f| f.lng, |f| f.pressure_alt, |f| f.gnss_alt];
-    for field in fields {
-        column.clear();
-        column.extend(fixes.iter().map(field));
-        arith::write_column(&mut enc, &column, true)?;
+    if version == VERSION_7 {
+        let [time, lat, lng, pressure_alt, gnss_alt] =
+            fields.map(|field| fixes.iter().map(field).collect::<Vec<i64>>());
+        arith::write_column(&mut enc, &time, true)?;
+        // The turn guess loses on some tracks (coarse positions, for one): try both, say which.
+        let size = |turn: bool| -> Result<usize, EncodeError> {
+            let mut trial = arith::Encoder::new();
+            arith::write_track(&mut trial, &lat, &lng, turn)?;
+            Ok(trial.finish().len())
+        };
+        let turn = size(true)? < size(false)?;
+        enc.direct(u64::from(turn), 1);
+        arith::write_track(&mut enc, &lat, &lng, turn)?;
+        arith::write_column(&mut enc, &pressure_alt, true)?;
+        arith::write_linked(&mut enc, &gnss_alt, &pressure_alt)?;
+    } else {
+        let mut column: Vec<i64> = Vec::with_capacity(fixes.len());
+        for field in fields {
+            column.clear();
+            column.extend(fixes.iter().map(field));
+            arith::write_column(&mut enc, &column, true)?;
+        }
     }
     for column in &tail_columns {
         arith::write_column(&mut enc, column, false)?;
@@ -186,7 +234,8 @@ pub fn decode_with_limit(data: &[u8], memory_limit: usize) -> Result<Vec<u8>, De
     if data.len() < MAGIC.len() + 1 || !data.starts_with(MAGIC) {
         return Err(DecodeError::NotIgcz);
     }
-    if data[MAGIC.len()] != VERSION {
+    let version = data[MAGIC.len()];
+    if version != VERSION && version != VERSION_7 {
         return Err(DecodeError::UnsupportedVersion);
     }
     let mut budget = Budget { left: memory_limit };
@@ -212,8 +261,16 @@ pub fn decode_with_limit(data: &[u8], memory_limit: usize) -> Result<Vec<u8>, De
 
     let mut dec = arith::Decoder::new(data, r.pos);
     let mut columns: [Vec<i64>; 5] = Default::default();
-    for column in &mut columns {
-        *column = arith::read_column(&mut dec, count, true)?;
+    if version == VERSION_7 {
+        columns[0] = arith::read_column(&mut dec, count, true)?;
+        let turn = dec.direct(1) != 0;
+        (columns[1], columns[2]) = arith::read_track(&mut dec, count, turn)?;
+        columns[3] = arith::read_column(&mut dec, count, true)?;
+        columns[4] = arith::read_linked(&mut dec, &columns[3])?;
+    } else {
+        for column in &mut columns {
+            *column = arith::read_column(&mut dec, count, true)?;
+        }
     }
     let (tail_text, tails) = decode_tails(&mut dec, count, fields.as_deref(), raw_text, &mut budget)?;
     let positions = arith::read_column(&mut dec, other_count, false)?;
