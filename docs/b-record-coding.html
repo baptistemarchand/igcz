@@ -1,0 +1,364 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>How IGCZ compresses B records</title>
+<style>
+  :root {
+    --page: #f9f9f9; --surface: #ffffff; --ink: #191919; --ink2: #666666; --line: #d9d9d9;
+    --taken: #257de0; --taken-soft: #cce3fd; --other: #efefef; --v7: #f47230; --v7-soft: #fde6d9;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --page: #0b0b0b; --surface: #191919; --ink: #efefef; --ink2: #9c9c9c; --line: #3a3a3a;
+      --taken: #338ced; --taken-soft: #0e3d7e; --other: #383838; --v7: #e76624; --v7-soft: #4a2410;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--page); color: var(--ink); font: 16px/1.5 system-ui, sans-serif; }
+  main { max-width: 980px; margin: 0 auto; padding: 32px 20px 64px; }
+  h1 { font-size: 28px; margin: 0 0 4px; }
+  h2 { font-size: 20px; margin: 40px 0 8px; }
+  p { margin: 8px 0; max-width: 70ch; }
+  .sub { color: var(--ink2); }
+  .card { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 16px; margin: 16px 0; overflow-x: auto; }
+  code, .mono { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 14px; }
+  .v7 { background: var(--v7-soft); border: 1px solid var(--v7); border-radius: 4px; padding: 0 5px; font-size: 13px; white-space: nowrap; }
+  .record { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 12px; }
+  .record div { border: 1px solid var(--line); border-radius: 6px; padding: 4px 8px; text-align: center; }
+  .record small { display: block; color: var(--ink2); font-family: system-ui, sans-serif; font-size: 12px; }
+  .steps { display: flex; flex-wrap: wrap; align-items: stretch; gap: 6px; }
+  .steps > div { flex: 1 1 130px; border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; font-size: 14px; }
+  .steps b { display: block; font-size: 15px; }
+  .steps .arrow { flex: 0 0 auto; border: 0; padding: 0; align-self: center; color: var(--ink2); }
+  table { border-collapse: collapse; font-size: 14px; margin-top: 12px; }
+  th, td { text-align: left; padding: 5px 14px 5px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--ink2); font-weight: 500; }
+  svg { display: block; width: 100%; height: auto; min-width: 640px; }
+  svg text { fill: var(--ink); font: 13px system-ui, sans-serif; }
+  svg .dim { fill: var(--ink2); }
+  svg .box { fill: var(--surface); stroke: var(--ink2); stroke-width: 1.2; }
+  svg .q { fill: var(--taken-soft); stroke: var(--taken); stroke-width: 1.2; }
+  svg .end { fill: var(--other); stroke: var(--ink2); stroke-width: 1.2; }
+  svg .new { fill: var(--v7-soft); stroke: var(--v7); stroke-width: 1.2; }
+  svg .edge { fill: none; stroke: var(--ink2); stroke-width: 1.4; marker-end: url(#tip); }
+  svg .taken { fill: var(--taken); }
+  svg .other { fill: var(--other); }
+  svg .funnel { fill: var(--taken-soft); opacity: .55; }
+  svg .inbar { fill: #ffffff; font-weight: 600; }
+  svg .track { fill: none; stroke: var(--ink); stroke-width: 2; }
+  svg .ext { fill: none; stroke: var(--ink2); stroke-width: 1.4; stroke-dasharray: 5 5; }
+  svg .g7 { fill: none; stroke: var(--v7); stroke-width: 2.5; }
+  svg .ang { fill: none; stroke: var(--taken); stroke-width: 1.6; }
+  svg .fix { fill: var(--ink); stroke: var(--surface); stroke-width: 2; }
+  svg .ghost { fill: var(--surface); stroke: var(--ink2); stroke-width: 1.5; stroke-dasharray: 3 2; }
+  svg .ring { fill: var(--surface); stroke: var(--v7); stroke-width: 2.5; }
+  svg .tick { stroke: var(--ink2); stroke-width: 1; }
+  svg .mark { fill: var(--ink2); font: 10px ui-monospace, Menlo, Consolas, monospace; paint-order: stroke; stroke: var(--surface); stroke-width: 3; }
+  svg .link { fill: none; stroke: var(--ink); stroke-width: 1; stroke-dasharray: 2 3; }
+  svg .mark.here { fill: var(--ink); font-weight: 700; }
+  svg .cursor { fill: none; stroke: var(--ink); stroke-width: 2.5; stroke-linejoin: round; }
+  svg .cursor-halo { fill: none; stroke: var(--surface); stroke-width: 5.5; stroke-linejoin: round; }
+  svg .num { font-variant-numeric: tabular-nums; }
+  .legend { display: flex; gap: 18px; font-size: 14px; color: var(--ink2); margin-bottom: 8px; flex-wrap: wrap; }
+  .legend i { display: inline-block; width: 12px; height: 12px; border-radius: 3px; vertical-align: -1px; margin-right: 6px; }
+</style>
+</head>
+<body>
+<main>
+<h1>How IGCZ compresses B records</h1>
+<p class="sub">The fixes of a flight (B records) are about 98% of an IGCZ file. Each field is guessed from the
+previous fixes; only the error of the guess is stored, as a few yes/no answers whose cost depends on how
+surprising they are. Parts marked <span class="v7">v7</span> are the research changes; the rest is format v6.</p>
+
+<h2>1. From a B record to bytes</h2>
+<div class="card">
+  <div class="record mono">
+    <div>B<small>record</small></div>
+    <div>113706<small>time</small></div>
+    <div>4811217N<small>latitude</small></div>
+    <div>00404054E<small>longitude</small></div>
+    <div>A<small>valid</small></div>
+    <div>00548<small>pressure alt.</small></div>
+    <div>00590<small>GNSS alt.</small></div>
+    <div>…<small>extension fields</small></div>
+  </div>
+  <div class="steps">
+    <div><b>Columns</b>Each field becomes a column of whole numbers, one value per fix.</div>
+    <div class="arrow">→</div>
+    <div><b>Guess</b>The next value is guessed from the values before it (part 2 for the position).</div>
+    <div class="arrow">→</div>
+    <div><b>Error</b>actual − guess. Usually 0 or very small.</div>
+    <div class="arrow">→</div>
+    <div><b>Context</b>The last two errors choose which set of learned odds to use.</div>
+    <div class="arrow">→</div>
+    <div><b>Questions</b>The error is spelled as yes/no answers (part 3).</div>
+    <div class="arrow">→</div>
+    <div><b>Bytes</b>Each answer narrows an interval; the bytes name a point in it (part 4).</div>
+  </div>
+  <table>
+    <tr><th>Column</th><th>Guess</th><th>Context (which odds)</th></tr>
+    <tr><td>Time</td><td>same change as last time</td><td>size of the last two errors (8 sets)</td></tr>
+    <tr><td>Latitude, longitude</td><td>v6: same change as last time, each on its own<br>
+      <span class="v7">v7</span> both together: the last move, turned by half of the last turn,<br>
+      and scaled when the time between fixes changes (same speed).<br>The encoder keeps what is smallest for the flight (two bits say which)</td><td>size of the last two errors<br>
+      <span class="v7">v7</span> × size of the time step (8 × 4 sets each)</td></tr>
+    <tr><td>Pressure altitude</td><td>same change as last time</td><td>size of the last two errors (8 sets)</td></tr>
+    <tr><td>GNSS altitude</td><td>same change as last time</td><td>size of the last two errors<br>
+      <span class="v7">v7</span> × size of the pressure altitude's error on the same fix (8 × 4 sets)</td></tr>
+    <tr><td>Extension fields</td><td>same value as last time</td><td>size of the last two errors (8 sets)</td></tr>
+  </table>
+</div>
+
+<h2>2. The guess for the position <span class="v7">v7</span></h2>
+<p class="sub">Latitude and longitude are guessed together, from the last two moves. The turn measured between them is
+carried on to the next move at half strength: a pilot who is turning keeps turning, but part of the measured angle
+is GPS noise. Longitudes are first multiplied by the cosine of the latitude, so that the angle is the one on the ground.</p>
+<div class="card">
+  <div class="legend">
+    <span><i style="background:var(--ink);border-radius:50%"></i>recorded fix</span>
+    <span><i style="border:2px solid var(--v7);border-radius:50%"></i>v7 guess</span>
+    <span><i style="border:1.5px dashed var(--ink2);border-radius:50%"></i>other guesses</span>
+  </div>
+<svg viewBox="0 0 980 490" role="img" aria-label="How the next position is guessed from the last three fixes">
+  <path class="track" d="M40.0 440.0L227.1 407.0L349.2 261.5"/>
+  <path class="ext" d="M227.1 407.0L320.7 390.5"/>
+  <path class="ext" d="M349.2 261.5L471.4 115.9"/>
+  <path class="ext" d="M349.2 261.5L349.2 71.5"/>
+  <path class="g7" d="M349.2 261.5L414.2 82.9"/>
+  <path class="ang" d="M278.3 398.0A52 52 0 0 0 260.5 367.2"/>
+  <path class="ang" d="M396.8 204.8A74 74 0 0 0 374.6 191.9"/>
+  <text x="288" y="376" text-anchor="middle">θ</text>
+  <text x="395" y="186" text-anchor="middle">θ/2</text>
+  <circle class="fix" cx="40.0" cy="440.0" r="5"/><circle class="fix" cx="227.1" cy="407.0" r="5"/><circle class="fix" cx="349.2" cy="261.5" r="5"/>
+  <circle class="ghost" cx="471.4" cy="115.9" r="5"/><circle class="ghost" cx="349.2" cy="71.5" r="5"/><circle class="ring" cx="414.2" cy="82.9" r="6"/><circle class="fix" cx="423.2" cy="94.9" r="4"/>
+  <text x="34" y="464">fix n−3</text>
+  <text x="231" y="431">fix n−2</text>
+  <text x="361" y="267">fix n−1</text>
+  <text class="dim" x="134" y="446" text-anchor="middle">move d2</text>
+  <text class="dim" x="276" y="334" text-anchor="end">move d1</text>
+  <text x="483" y="136">v6: same move</text>
+  <text class="dim" x="483" y="153">turn forgotten</text>
+  <text x="337" y="69" text-anchor="end">whole turn θ</text>
+  <text class="dim" x="337" y="86" text-anchor="end">follows the GPS noise: +2.3%</text>
+  <text x="418" y="53" style="font-weight:600">v7: half of the turn</text>
+  <text class="dim" x="418" y="70">−1.7% on the position</text>
+  <text x="433" y="101">actual fix</text>
+
+  <rect class="box" x="610" y="14" width="350" height="44" rx="6"/>
+  <text x="785" y="41" text-anchor="middle">last move d1 = fix n−1 − fix n−2</text>
+  <path class="edge" d="M785 58V92"/>
+  <rect class="new" x="610" y="94" width="350" height="84" rx="6"/>
+  <text x="624" y="117" style="font-weight:600">Turn (flag 1 of the flight)</text>
+  <text x="624" y="138">rotate d1 by half the angle from d2 to d1</text>
+  <text class="dim" x="624" y="160">kept as is after a stop, a jump (9 km) or a U-turn</text>
+  <path class="edge" d="M785 178V212"/>
+  <rect class="new" x="610" y="214" width="350" height="84" rx="6"/>
+  <text x="624" y="237" style="font-weight:600">Speed (flag 2 of the flight)</text>
+  <text x="624" y="258">multiply by time step ÷ last time step</text>
+  <text class="dim" x="624" y="280">only if both steps are 1 to 60 s and differ</text>
+  <path class="edge" d="M785 298V332"/>
+  <rect class="box" x="610" y="334" width="350" height="44" rx="6"/>
+  <text x="785" y="361" text-anchor="middle">guess = fix n−1 + move</text>
+  <path class="edge" d="M785 378V412"/>
+  <rect class="q" x="610" y="414" width="350" height="62" rx="6"/>
+  <text x="785" y="438" text-anchor="middle">error = actual fix − guess</text>
+  <text class="dim" x="785" y="458" text-anchor="middle">latitude error, then longitude error (part 3)</text>
+</svg>
+<svg viewBox="0 0 980 120" role="img" aria-label="The guess when the time between fixes changes" style="margin-top:8px;border-top:1px solid var(--line)">
+  <path class="track" d="M60 62H300"/><path class="ext" d="M300 62H540"/>
+  <circle class="fix" cx="60.0" cy="62.0" r="5"/><circle class="fix" cx="140.0" cy="62.0" r="5"/><circle class="fix" cx="220.0" cy="62.0" r="5"/><circle class="fix" cx="300.0" cy="62.0" r="5"/>
+  <circle class="ghost" cx="380.0" cy="62.0" r="5"/><circle class="ring" cx="540.0" cy="62.0" r="6"/><circle class="fix" cx="525.0" cy="62.0" r="4"/>
+  <text class="dim" x="100" y="50" text-anchor="middle">1 s</text><text class="dim" x="180" y="50" text-anchor="middle">1 s</text>
+  <text class="dim" x="260" y="50" text-anchor="middle">1 s</text><text x="420" y="50" text-anchor="middle">3 s without a fix</text>
+  <text x="300" y="88" text-anchor="middle">fix n−1</text>
+  <text x="380" y="88" text-anchor="middle">v6: same move</text>
+  <text x="540" y="88" text-anchor="middle" style="font-weight:600">v7: same speed</text>
+  <text class="dim" x="540" y="105" text-anchor="middle">move × 3 ÷ 1</text>
+  <text class="dim" x="624" y="50">The size of the time step (1 s, 2–3 s, 4–9 s,</text>
+  <text class="dim" x="624" y="68">10 s or more) also picks the set of odds:</text>
+  <text class="dim" x="624" y="86">after a long step the error is larger.</text>
+</svg>
+</div>
+<p class="sub">The two flags are chosen once per flight: the encoder codes the positions four times and keeps the smallest
+result. Everything is computed in whole numbers, so that every decoder finds the same guess.</p>
+
+<h2>3. The questions for one error</h2>
+<p class="sub">Every question box has its own learned odds, kept separately for each context. After each answer the
+odds move 1/32 of the way towards it, in the encoder and the decoder alike, so nothing about them is stored.</p>
+<div class="card">
+<svg viewBox="0 0 940 470" role="img" aria-label="Decision tree of the questions asked to code one error">
+  <defs><marker id="tip" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+    <path d="M0 0L10 5L0 10z" fill="var(--ink2)"/></marker></defs>
+
+  <rect class="box" x="10" y="20" width="170" height="44" rx="22"/>
+  <text x="95" y="47" text-anchor="middle">error = actual − guess</text>
+  <path class="edge" d="M180 42H228"/>
+
+  <rect class="q" x="230" y="20" width="170" height="44" rx="6"/>
+  <text x="315" y="47" text-anchor="middle">Was the guess exact?</text>
+  <path class="edge" d="M315 64V118"/><text class="dim" x="323" y="95">yes</text>
+  <rect class="end" x="230" y="120" width="170" height="44" rx="22"/>
+  <text x="315" y="147" text-anchor="middle">done: the error is 0</text>
+  <path class="edge" d="M400 42H448"/><text class="dim" x="413" y="35">no</text>
+
+  <rect class="q" x="450" y="20" width="170" height="44" rx="6"/>
+  <text x="535" y="47" text-anchor="middle">Is the error negative?</text>
+  <text class="dim" x="535" y="82" text-anchor="middle">odds also by the sign</text>
+  <text class="dim" x="535" y="98" text-anchor="middle">of the last error</text>
+  <path class="edge" d="M620 42H688"/><text class="dim" x="628" y="35">yes / no</text>
+
+  <rect class="q" x="690" y="20" width="230" height="44" rx="6"/>
+  <text x="805" y="47" text-anchor="middle">More than 1 binary digit?</text>
+  <path class="edge" d="M805 64V108"/><text class="dim" x="813" y="92">yes</text>
+  <rect class="q" x="690" y="110" width="230" height="44" rx="6"/>
+  <text x="805" y="137" text-anchor="middle">More than 2 binary digits?</text>
+  <path class="edge" d="M805 154V198"/><text class="dim" x="813" y="182">yes</text>
+  <rect class="q" x="690" y="200" width="230" height="44" rx="6"/>
+  <text x="805" y="227" text-anchor="middle">… one question per extra digit</text>
+
+  <path class="edge" d="M690 52C650 60 640 180 622 205"/>
+  <path class="edge" d="M690 132C660 135 645 190 622 215"/>
+  <path class="edge" d="M690 222H622"/>
+  <text class="dim" x="648" y="238">no</text>
+
+  <rect class="box" x="430" y="196" width="190" height="52" rx="6"/>
+  <text x="525" y="218" text-anchor="middle">The size has n binary digits</text>
+  <text class="dim" x="525" y="236" text-anchor="middle">the first one is always 1</text>
+  <path class="edge" d="M525 248V288"/>
+
+  <rect class="q" x="385" y="290" width="280" height="60" rx="6"/>
+  <text x="525" y="314" text-anchor="middle">Digits 2 to 7: “is the next digit 1?”</text>
+  <text class="dim" x="525" y="334" text-anchor="middle">odds chosen by n and the digits so far</text>
+  <path class="edge" d="M525 350V388"/>
+
+  <rect class="box" x="400" y="390" width="250" height="52" rx="6"/>
+  <text x="525" y="412" text-anchor="middle">Any further digits: plain bits</text>
+  <text class="dim" x="525" y="430" text-anchor="middle">1 bit each, nothing learned</text>
+  <path class="edge" d="M400 416H262"/>
+  <rect class="end" x="90" y="394" width="170" height="44" rx="22"/>
+  <text x="175" y="421" text-anchor="middle">done</text>
+
+  <rect class="new" x="10" y="230" width="330" height="118" rx="6"/>
+  <text x="24" y="254" style="font-weight:600">v7: what changes around this tree</text>
+  <text x="24" y="276">• Latitude and longitude: the guess follows half</text>
+  <text x="34" y="293">of the last turn and the time between fixes;</text>
+  <text x="34" y="310">4 times more contexts (size of the time step).</text>
+  <text x="24" y="334">• GNSS altitude: 4 times more contexts.</text>
+</svg>
+</div>
+
+<h2>4. One real error, answer by answer</h2>
+<p class="sub">Fix 6251 of a 2023 flight from the corpus. The pressure altitude went 370, 364, then 364 m.
+The guess “same change as last time” said 358, so the error is +6: an unusually large one for this column.</p>
+<div class="card">
+  <div class="legend">
+    <span><i style="background:var(--taken)"></i>answer given</span>
+    <span><i style="background:var(--other);border:1px solid var(--line)"></i>other answer</span>
+    <span><i style="background:var(--ink);width:3px;border-radius:0"></i>the number written</span>
+    <span>Each bar is the part kept from the bar above, stretched to full width.</span>
+  </div>
+  <div id="bars"></div>
+  <p id="total" class="sub"></p>
+</div>
+<p class="sub">Widths are the odds the coder had learned at that point of the flight (context: last two errors −6 and 0).
+A likely answer keeps most of the bar and costs a fraction of a bit; the surprising “more than 2 digits” kept 11% of it
+and cost 3.2 bits. Over this whole column the average is about 1.7 bits per fix.</p>
+<p class="sub">The ticks under a bar are the binary numbers it contains: the longest tick has the fewest digits, and
+each shorter tick has one digit more. The first bar is every number from 0 to 1; each answer keeps a part of it, and
+the ticks that remain need more digits. What is written is one number inside the last part. In a real file the coder
+does not stop here: the next error narrows the same range further, so a whole column of the flight is one long
+number.</p>
+</main>
+<script>
+(() => {
+const steps = [
+  { q: "Was the guess exact?", pYes: 0.3628, yes: false },
+  { q: "Is the error negative?", pYes: 0.1660, yes: false },
+  { q: "More than 1 binary digit?", pYes: 0.5781, yes: true },
+  { q: "More than 2 binary digits?", pYes: 0.1060, yes: true },
+  { q: "More than 3 binary digits?", pYes: 0.4268, yes: false },
+  { q: "2nd digit is 1? (so far: 1)", pYes: 0.3433, yes: true },
+  { q: "3rd digit is 1? (so far: 11)", pYes: 0.4692, yes: false },
+];
+// The part of [0, 1) kept after each answer: "yes" is the left part of the bar.
+const ranges = [[0, 1]];
+steps.forEach(s => {
+  const [lo, hi] = ranges[ranges.length - 1], cut = lo + (hi - lo) * s.pYes;
+  ranges.push(s.yes ? [lo, cut] : [cut, hi]);
+});
+// The code: the binary number with the fewest digits that falls in the last part.
+const [endLo, endHi] = ranges[ranges.length - 1];
+let codeBits = 1;
+while (Math.ceil(endLo * 2 ** codeBits) / 2 ** codeBits >= endHi) codeBits++;
+const code = Math.ceil(endLo * 2 ** codeBits) / 2 ** codeBits;
+const binary = (k, n) => "0." + k.toString(2).padStart(n, "0");
+const codeText = binary(code * 2 ** codeBits, codeBits);
+
+const W = 940, left = 230, right = 800, barH = 30, rule = 14, gap = 54, rowH = barH + gap, top = 26;
+const span = right - left, rows = steps.length + 1;
+let svg = `<svg viewBox="0 0 ${W} ${top + rows * rowH - gap + rule + 18}" role="img" aria-label="Interval narrowing for each answer, with the binary numbers it contains">`;
+svg += `<text class="dim" x="${left}" y="14">yes</text><text class="dim" x="${right}" y="14" text-anchor="end">no</text>`;
+svg += `<text class="dim" x="${W - 4}" y="14" text-anchor="end">cost of the answer</text>`;
+let total = 0, cursor = "", links = "", marks = "";
+const pct = v => (v * 100).toFixed(v < 0.1 ? 1 : 0) + "%";
+ranges.forEach(([lo, hi], i) => {
+  const y = top + i * rowH, s = steps[i], X = v => left + span * (v - lo) / (hi - lo);
+  if (s) {
+    const split = left + span * s.pYes, p = s.yes ? s.pYes : 1 - s.pYes, bits = -Math.log2(p);
+    total += bits;
+    const [x0, x1] = s.yes ? [left, split - 1] : [split + 1, right];
+    svg += `<path class="funnel" d="M${x0} ${y + barH + rule}L${x1} ${y + barH + rule}L${right} ${y + rowH}L${left} ${y + rowH}z"/>`;
+    svg += `<text x="0" y="${y + 20}">${s.q}</text>`;
+    svg += `<rect class="${s.yes ? "taken" : "other"}" x="${left}" y="${y}" width="${Math.max(split - 1 - left, 1)}" height="${barH}" rx="4"><title>yes: ${pct(s.pYes)}</title></rect>`;
+    svg += `<rect class="${s.yes ? "other" : "taken"}" x="${split + 1}" y="${y}" width="${right - split - 1}" height="${barH}" rx="4"><title>no: ${pct(1 - s.pYes)}</title></rect>`;
+    const yesW = split - left, noW = right - split;
+    // A label moves to the other end of its part when the cursor would cross it.
+    const xc = X(code), yesFar = xc < left + 80, noFar = xc > right - 80;
+    if (yesW > 70) svg += `<text class="${s.yes ? "inbar" : ""}" x="${yesFar ? split - 9 : left + 8}" y="${y + 20}" text-anchor="${yesFar ? "end" : "start"}">yes ${pct(s.pYes)}</text>`;
+    if (noW > 70) svg += `<text class="${s.yes ? "" : "inbar"}" x="${noFar ? split + 9 : right - 8}" y="${y + 20}" text-anchor="${noFar ? "start" : "end"}">no ${pct(1 - s.pYes)}</text>`;
+    if (yesW <= 70) svg += `<text x="${split + 8}" y="${y - 5}" class="dim">← yes ${pct(s.pYes)}</text>`;
+    svg += `<text class="num" x="${W - 4}" y="${y + 20}" text-anchor="end">${bits.toFixed(2)} bits</text>`;
+  } else {
+    svg += `<text x="0" y="${y + 20}">What is left</text>`;
+    svg += `<rect class="taken" x="${left}" y="${y}" width="${span}" height="${barH}" rx="4"/>`;
+    svg += `<text class="num" x="${W - 4}" y="${y + 20}" text-anchor="end"><tspan font-weight="700">${total.toFixed(2)} bits</tspan></text>`;
+  }
+  // Ruler: the binary numbers inside this bar, a shorter tick for each digit more.
+  let first = 1;
+  while (Math.ceil(lo * 2 ** first) / 2 ** first >= hi) first++;
+  for (let n = first; span / ((hi - lo) * 2 ** n) >= 6; n++) {
+    const h = [rule, 10, 7, 4][n - first] || 3;
+    for (let k = Math.ceil(lo * 2 ** n); k / 2 ** n < hi; k++) {
+      if (n > first && k % 2 === 0) continue;
+      const x = X(k / 2 ** n), isCode = k / 2 ** n === code;
+      svg += `<path class="tick" d="M${x} ${y + barH}v${h}"/>`;
+      if (n > first + 1 || (n > first && n > 8)) continue;
+      const far = Math.abs(x - X(code)) > 6;
+      if (isCode) {
+        const flip = x > right - 110;
+        marks += `<text class="mark here" x="${x + (flip ? -7 : 7)}" y="${y + barH + rule + 12}" text-anchor="${flip ? "end" : "start"}">${binary(k, n)}</text>`;
+      } else if (far) {
+        const anchor = x < left + 40 ? "start" : x > right - 40 ? "end" : "middle";
+        marks += `<text class="mark" x="${x}" y="${y + barH + rule + 12}" text-anchor="${anchor}">${binary(k, n)}</text>`;
+      }
+    }
+  }
+  const xc = X(code);
+  if (i) links += `L${xc} ${y - 4}`;
+  cursor += `M${xc} ${y - 4}V${y + barH + rule + 4}`;
+  if (s) links += `M${xc} ${y + barH + rule + 4}`;
+});
+svg += `<path class="link" d="${links}"/><path class="cursor-halo" d="${cursor}"/><path class="cursor" d="${cursor}"/>${marks}`;
+svg += "</svg>";
+document.getElementById("bars").innerHTML = svg;
+const width = endHi - endLo;
+document.getElementById("total").innerHTML =
+  `What is left of the first bar: 1/${Math.round(1 / width).toLocaleString("en")} of its width, ` +
+  `worth ${total.toFixed(1)} bits, the sum of the costs. The shortest binary number inside it is ` +
+  `<b class="mono">${codeText}</b> (${codeBits} digits): the bold line, the same number on every bar.`;
+})();
+</script>
+</body>
+</html>

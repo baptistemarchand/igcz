@@ -4,6 +4,7 @@ IGCZ: a compact, byte-exact encoding of IGC flight logs (paragliding GPS tracks)
 
 ## Layout
 
+- `docs/`: `b-record-coding.html`, the coding of the fixes explained with diagrams (self-contained page, no build). Shared by all implementations: update it when the coding changes.
 - `experiments/`: Python reference implementation and analysis tools. `igcz.py` defines the format.
 - `src/`: Zig library (`igcz.zig`) and CLI (`main.zig`). Must read and write the same files as the Python one.
 - `rust/`: Rust library (`src/lib.rs`, one file per Zig module) and CLI (`src/main.rs`), a port of `src/`. Must read and write the same files as the other two. Deflate is `miniz_oxide`; `decode` has a memory limit (1 GB by default) in place of the Zig allocator cap. On the `v7-research` branch only: `encode_v7` writes an experimental version 7 that only the Rust decoder reads (see the README); `encode` and the other implementations stay on version 6. Experiments live behind the `research` feature (`src/research.rs`, `src/bin/`).

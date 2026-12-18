@@ -8,7 +8,7 @@ A compact file format for IGC flight logs (20x smaller than IGC).
 - Each column guesses the next value from the previous ones, and an adaptive arithmetic coder stores the errors (often well under one bit).
 - Every other line (headers, events, signature) is deflated with a preset dictionary of common header text.
 
-The layout is described at the top of [`src/igcz.zig`](src/igcz.zig).
+The layout is described at the top of [`src/igcz.zig`](src/igcz.zig). [`docs/b-record-coding.html`](docs/b-record-coding.html) explains the coding of the fixes with diagrams, for every implementation: the guess, the questions asked for one error, and how the answers become bits.
 
 ## Zig library
 
@@ -64,7 +64,7 @@ The `v7-research` branch adds an experimental version 7, written by `igcz::encod
 
 On the 184,287 flights of the FFVL corpus, every file round trips and the total is 2.43% smaller (24.82x instead of 24.21x); 86% of the flights get smaller, 11% larger (4.9% at worst). Encoding takes about twice as long (the track is coded five times), decoding about 20% longer.
 
-[`rust/docs/b-record-coding.html`](rust/docs/b-record-coding.html) explains the coding of the fixes with diagrams. `cargo run --release --features research --bin corpus_v7 -- <folder of .igcz>` repeats the corpus test, and `--bin joint` and `--bin timestep` the measurements that led to these changes.
+[`docs/b-record-coding.html`](docs/b-record-coding.html) marks what version 7 changes in the coding of the fixes. `cargo run --release --features research --bin corpus_v7 -- <folder of .igcz>` repeats the corpus test, and `--bin joint` and `--bin timestep` the measurements that led to these changes.
 
 ## JavaScript
 
