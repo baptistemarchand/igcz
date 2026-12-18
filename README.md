@@ -35,6 +35,26 @@ exe.root_module.addImport("igcz", igcz.module("igcz"));
 
 Requires Zig 0.16. No C dependencies.
 
+## Rust
+
+```rust
+let packed = igcz::encode(igc_bytes)?;
+let igc = igcz::decode(&packed)?;
+```
+
+[`rust/`](rust) is a Rust implementation of the same format (pure Rust, no C dependencies), with the same command line tool:
+
+```sh
+cd rust && cargo build --release      # CLI in rust/target/release/igcz
+```
+
+```toml
+# Cargo.toml: the library alone, without the dependencies of the tool
+igcz = { git = "https://github.com/jujumo/igcz", branch = "rust", default-features = false }
+```
+
+About 150 MB of IGC per second to encode and 190 MB/s to decode, on one thread.
+
 ## JavaScript
 
 ```sh
