@@ -1,0 +1,221 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>How IGCZ compresses B records</title>
+<style>
+  :root {
+    --page: #f9f9f9; --surface: #ffffff; --ink: #191919; --ink2: #666666; --line: #d9d9d9;
+    --taken: #257de0; --taken-soft: #cce3fd; --other: #efefef; --v7: #f47230; --v7-soft: #fde6d9;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --page: #0b0b0b; --surface: #191919; --ink: #efefef; --ink2: #9c9c9c; --line: #3a3a3a;
+      --taken: #338ced; --taken-soft: #0e3d7e; --other: #383838; --v7: #e76624; --v7-soft: #4a2410;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--page); color: var(--ink); font: 16px/1.5 system-ui, sans-serif; }
+  main { max-width: 980px; margin: 0 auto; padding: 32px 20px 64px; }
+  h1 { font-size: 28px; margin: 0 0 4px; }
+  h2 { font-size: 20px; margin: 40px 0 8px; }
+  p { margin: 8px 0; max-width: 70ch; }
+  .sub { color: var(--ink2); }
+  .card { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 16px; margin: 16px 0; overflow-x: auto; }
+  code, .mono { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 14px; }
+  .v7 { background: var(--v7-soft); border: 1px solid var(--v7); border-radius: 4px; padding: 0 5px; font-size: 13px; white-space: nowrap; }
+  .record { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 12px; }
+  .record div { border: 1px solid var(--line); border-radius: 6px; padding: 4px 8px; text-align: center; }
+  .record small { display: block; color: var(--ink2); font-family: system-ui, sans-serif; font-size: 12px; }
+  .steps { display: flex; flex-wrap: wrap; align-items: stretch; gap: 6px; }
+  .steps > div { flex: 1 1 130px; border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; font-size: 14px; }
+  .steps b { display: block; font-size: 15px; }
+  .steps .arrow { flex: 0 0 auto; border: 0; padding: 0; align-self: center; color: var(--ink2); }
+  table { border-collapse: collapse; font-size: 14px; margin-top: 12px; }
+  th, td { text-align: left; padding: 5px 14px 5px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--ink2); font-weight: 500; }
+  svg { display: block; width: 100%; height: auto; min-width: 640px; }
+  svg text { fill: var(--ink); font: 13px system-ui, sans-serif; }
+  svg .dim { fill: var(--ink2); }
+  svg .box { fill: var(--surface); stroke: var(--ink2); stroke-width: 1.2; }
+  svg .q { fill: var(--taken-soft); stroke: var(--taken); stroke-width: 1.2; }
+  svg .end { fill: var(--other); stroke: var(--ink2); stroke-width: 1.2; }
+  svg .new { fill: var(--v7-soft); stroke: var(--v7); stroke-width: 1.2; }
+  svg .edge { fill: none; stroke: var(--ink2); stroke-width: 1.4; marker-end: url(#tip); }
+  svg .taken { fill: var(--taken); }
+  svg .other { fill: var(--other); }
+  svg .funnel { fill: var(--taken-soft); opacity: .55; }
+  svg .inbar { fill: #ffffff; font-weight: 600; }
+  svg .num { font-variant-numeric: tabular-nums; }
+  .legend { display: flex; gap: 18px; font-size: 14px; color: var(--ink2); margin-bottom: 8px; flex-wrap: wrap; }
+  .legend i { display: inline-block; width: 12px; height: 12px; border-radius: 3px; vertical-align: -1px; margin-right: 6px; }
+</style>
+</head>
+<body>
+<main>
+<h1>How IGCZ compresses B records</h1>
+<p class="sub">The fixes of a flight (B records) are about 98% of an IGCZ file. Each field is guessed from the
+previous fixes; only the error of the guess is stored, as a few yes/no answers whose cost depends on how
+surprising they are. Parts marked <span class="v7">v7</span> are the research changes; the rest is format v6.</p>
+
+<h2>1. From a B record to bytes</h2>
+<div class="card">
+  <div class="record mono">
+    <div>B<small>record</small></div>
+    <div>113706<small>time</small></div>
+    <div>4811217N<small>latitude</small></div>
+    <div>00404054E<small>longitude</small></div>
+    <div>A<small>valid</small></div>
+    <div>00548<small>pressure alt.</small></div>
+    <div>00590<small>GNSS alt.</small></div>
+    <div>…<small>extension fields</small></div>
+  </div>
+  <div class="steps">
+    <div><b>Columns</b>Each field becomes a column of whole numbers, one value per fix.</div>
+    <div class="arrow">→</div>
+    <div><b>Guess</b>The next value is guessed from the values before it.</div>
+    <div class="arrow">→</div>
+    <div><b>Error</b>actual − guess. Usually 0 or very small.</div>
+    <div class="arrow">→</div>
+    <div><b>Context</b>The last two errors choose which set of learned odds to use.</div>
+    <div class="arrow">→</div>
+    <div><b>Questions</b>The error is spelled as yes/no answers (part 2).</div>
+    <div class="arrow">→</div>
+    <div><b>Bytes</b>Each answer narrows an interval; the bytes name a point in it (part 3).</div>
+  </div>
+  <table>
+    <tr><th>Column</th><th>Guess</th><th>Context (which odds)</th></tr>
+    <tr><td>Time</td><td>same change as last time</td><td>size of the last two errors (8 sets)</td></tr>
+    <tr><td>Latitude, longitude</td><td>v6: same change as last time, each on its own<br>
+      <span class="v7">v7</span> same speed and half of the last turn, both together,<br>when that is smaller for the flight (one bit says which)</td><td>size of the last two errors (8 sets each)</td></tr>
+    <tr><td>Pressure altitude</td><td>same change as last time</td><td>size of the last two errors (8 sets)</td></tr>
+    <tr><td>GNSS altitude</td><td>same change as last time</td><td>size of the last two errors<br>
+      <span class="v7">v7</span> × size of the pressure altitude's error on the same fix (8 × 4 sets)</td></tr>
+    <tr><td>Extension fields</td><td>same value as last time</td><td>size of the last two errors (8 sets)</td></tr>
+  </table>
+</div>
+
+<h2>2. The questions for one error</h2>
+<p class="sub">Every question box has its own learned odds, kept separately for each context. After each answer the
+odds move 1/32 of the way towards it, in the encoder and the decoder alike, so nothing about them is stored.</p>
+<div class="card">
+<svg viewBox="0 0 940 470" role="img" aria-label="Decision tree of the questions asked to code one error">
+  <defs><marker id="tip" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+    <path d="M0 0L10 5L0 10z" fill="var(--ink2)"/></marker></defs>
+
+  <rect class="box" x="10" y="20" width="170" height="44" rx="22"/>
+  <text x="95" y="47" text-anchor="middle">error = actual − guess</text>
+  <path class="edge" d="M180 42H228"/>
+
+  <rect class="q" x="230" y="20" width="170" height="44" rx="6"/>
+  <text x="315" y="47" text-anchor="middle">Was the guess exact?</text>
+  <path class="edge" d="M315 64V118"/><text class="dim" x="323" y="95">yes</text>
+  <rect class="end" x="230" y="120" width="170" height="44" rx="22"/>
+  <text x="315" y="147" text-anchor="middle">done: the error is 0</text>
+  <path class="edge" d="M400 42H448"/><text class="dim" x="413" y="35">no</text>
+
+  <rect class="q" x="450" y="20" width="170" height="44" rx="6"/>
+  <text x="535" y="47" text-anchor="middle">Is the error negative?</text>
+  <text class="dim" x="535" y="82" text-anchor="middle">odds also by the sign</text>
+  <text class="dim" x="535" y="98" text-anchor="middle">of the last error</text>
+  <path class="edge" d="M620 42H688"/><text class="dim" x="628" y="35">yes / no</text>
+
+  <rect class="q" x="690" y="20" width="230" height="44" rx="6"/>
+  <text x="805" y="47" text-anchor="middle">More than 1 binary digit?</text>
+  <path class="edge" d="M805 64V108"/><text class="dim" x="813" y="92">yes</text>
+  <rect class="q" x="690" y="110" width="230" height="44" rx="6"/>
+  <text x="805" y="137" text-anchor="middle">More than 2 binary digits?</text>
+  <path class="edge" d="M805 154V198"/><text class="dim" x="813" y="182">yes</text>
+  <rect class="q" x="690" y="200" width="230" height="44" rx="6"/>
+  <text x="805" y="227" text-anchor="middle">… one question per extra digit</text>
+
+  <path class="edge" d="M690 52C650 60 640 180 622 205"/>
+  <path class="edge" d="M690 132C660 135 645 190 622 215"/>
+  <path class="edge" d="M690 222H622"/>
+  <text class="dim" x="648" y="238">no</text>
+
+  <rect class="box" x="430" y="196" width="190" height="52" rx="6"/>
+  <text x="525" y="218" text-anchor="middle">The size has n binary digits</text>
+  <text class="dim" x="525" y="236" text-anchor="middle">the first one is always 1</text>
+  <path class="edge" d="M525 248V288"/>
+
+  <rect class="q" x="385" y="290" width="280" height="60" rx="6"/>
+  <text x="525" y="314" text-anchor="middle">Digits 2 to 7: “is the next digit 1?”</text>
+  <text class="dim" x="525" y="334" text-anchor="middle">odds chosen by n and the digits so far</text>
+  <path class="edge" d="M525 350V388"/>
+
+  <rect class="box" x="400" y="390" width="250" height="52" rx="6"/>
+  <text x="525" y="412" text-anchor="middle">Any further digits: plain bits</text>
+  <text class="dim" x="525" y="430" text-anchor="middle">1 bit each, nothing learned</text>
+  <path class="edge" d="M400 416H262"/>
+  <rect class="end" x="90" y="394" width="170" height="44" rx="22"/>
+  <text x="175" y="421" text-anchor="middle">done</text>
+
+  <rect class="new" x="10" y="230" width="330" height="118" rx="6"/>
+  <text x="24" y="254" style="font-weight:600">v7: what changes around this tree</text>
+  <text x="24" y="278">• Latitude and longitude: the guess follows</text>
+  <text x="34" y="296">half of the last turn, so circling in a</text>
+  <text x="34" y="314">thermal gives smaller errors.</text>
+  <text x="24" y="336">• GNSS altitude: 4 times more contexts.</text>
+</svg>
+</div>
+
+<h2>3. One real error, answer by answer</h2>
+<p class="sub">Fix 6155 of a 2023 flight from the corpus. The pressure altitude went 558, 556, then 548 m.
+The guess “same change as last time” said 554, so the error is −6: an unusually large one for this column.</p>
+<div class="card">
+  <div class="legend">
+    <span><i style="background:var(--taken)"></i>answer given</span>
+    <span><i style="background:var(--other);border:1px solid var(--line)"></i>other answer</span>
+    <span>Each bar is the part kept from the bar above, stretched to full width.</span>
+  </div>
+  <div id="bars"></div>
+  <p id="total" class="sub"></p>
+</div>
+<p class="sub">Widths are the odds the coder had learned at that point of the flight (context: last two errors −1 and −2).
+A likely answer keeps most of the bar and costs a fraction of a bit; the surprising “more than 2 digits” kept 3% of it
+and cost 5 bits. Over this whole column the average is about 1.7 bits per fix.</p>
+</main>
+<script>
+(() => {
+const steps = [
+  { q: "Was the guess exact?", pYes: 0.2988, yes: false },
+  { q: "Is the error negative?", pYes: 0.3013, yes: true },
+  { q: "More than 1 binary digit?", pYes: 0.3120, yes: true },
+  { q: "More than 2 binary digits?", pYes: 0.0293, yes: true },
+  { q: "More than 3 binary digits?", pYes: 0.4268, yes: false },
+  { q: "2nd digit is 1? (so far: 1)", pYes: 0.3330, yes: true },
+  { q: "3rd digit is 1? (so far: 11)", pYes: 0.5000, yes: false },
+];
+const W = 940, left = 230, right = 800, barH = 30, gap = 34, rowH = barH + gap, top = 26;
+const span = right - left;
+let svg = `<svg viewBox="0 0 ${W} ${top + steps.length * rowH - gap + 4}" role="img" aria-label="Interval narrowing for each answer">`;
+svg += `<text class="dim" x="${left}" y="14">yes</text><text class="dim" x="${right}" y="14" text-anchor="end">no</text>`;
+svg += `<text class="dim" x="${W - 4}" y="14" text-anchor="end">cost of the answer</text>`;
+let total = 0, width = 1;
+steps.forEach((s, i) => {
+  const y = top + i * rowH, split = left + span * s.pYes, p = s.yes ? s.pYes : 1 - s.pYes, bits = -Math.log2(p);
+  total += bits; width *= p;
+  const [x0, x1] = s.yes ? [left, split - 1] : [split + 1, right];
+  const pct = v => (v * 100).toFixed(v < 0.1 ? 1 : 0) + "%";
+  svg += `<text x="0" y="${y + 20}">${s.q}</text>`;
+  svg += `<rect class="${s.yes ? "taken" : "other"}" x="${left}" y="${y}" width="${Math.max(split - 1 - left, 1)}" height="${barH}" rx="4"><title>yes: ${pct(s.pYes)}</title></rect>`;
+  svg += `<rect class="${s.yes ? "other" : "taken"}" x="${split + 1}" y="${y}" width="${right - split - 1}" height="${barH}" rx="4"><title>no: ${pct(1 - s.pYes)}</title></rect>`;
+  const yesW = split - left, noW = right - split;
+  if (yesW > 70) svg += `<text class="${s.yes ? "inbar" : ""}" x="${left + 8}" y="${y + 20}">yes ${pct(s.pYes)}</text>`;
+  if (noW > 70) svg += `<text class="${s.yes ? "" : "inbar"}" x="${right - 8}" y="${y + 20}" text-anchor="end">no ${pct(1 - s.pYes)}</text>`;
+  if (yesW <= 70) svg += `<text x="${split + 8}" y="${y - 5}" class="dim">← yes ${pct(s.pYes)}</text>`;
+  svg += `<text class="num" x="${W - 4}" y="${y + 20}" text-anchor="end">${bits.toFixed(2)} bits</text>`;
+  if (i < steps.length - 1)
+    svg += `<path class="funnel" d="M${x0} ${y + barH}L${x1} ${y + barH}L${right} ${y + rowH}L${left} ${y + rowH}z"/>`;
+});
+svg += "</svg>";
+document.getElementById("bars").innerHTML = svg;
+document.getElementById("total").textContent =
+  `What is left of the first bar: 1/${Math.round(1 / width).toLocaleString("en")} of its width. ` +
+  `Naming a point inside it takes ${total.toFixed(1)} bits, the sum of the costs.`;
+})();
+</script>
+</body>
+</html>

@@ -55,6 +55,17 @@ igcz = { git = "https://github.com/jujumo/igcz", branch = "rust", default-featur
 
 About 150 MB of IGC per second to encode and 190 MB/s to decode, on one thread.
 
+### Research: version 7
+
+The `v7-research` branch adds an experimental version 7, written by `igcz::encode_v7` (or `igcz encode --v7`) and read by the Rust implementation only. The Zig, Python and JavaScript ones do not know it, and `encode` still writes version 6. Two changes, both in the coded part:
+
+- latitude and longitude are guessed together as "same speed, half of the last turn" (whole numbers only), which follows a glider circling in a thermal; the encoder keeps the version 6 guess when it is smaller for the flight;
+- the GNSS altitude also learns from the size of the pressure altitude's error on the same fix.
+
+On the 184,287 flights of the FFVL corpus, every file round trips and the total is 1.32% smaller (24.54x instead of 24.21x); 80% of the flights get smaller, 14% larger (2.5% at worst). Encoding is about 40% slower, decoding about 15%.
+
+[`rust/docs/b-record-coding.html`](rust/docs/b-record-coding.html) explains the coding of the fixes with diagrams. `cargo run --release --features research --bin corpus_v7 -- <folder of .igcz>` repeats the corpus test, and `--bin joint` the measurements that led to these two changes.
+
 ## JavaScript
 
 ```sh
