@@ -34,9 +34,11 @@
 //!
 //! ```text
 //!     time                     as in version 6
-//!     turn flag                one plain bit
-//!     lat and lng together     fix by fix; guess "same speed, half of the last turn" if the flag
-//!                              is 1 (arith::turn_guess), "same change as last time" otherwise
+//!     track guess              two plain bits: 1 = half of the last turn, 2 = same speed
+//!     lat and lng together     fix by fix; guess "same move as last time", turned by half of
+//!                              the last turn (arith::turn_guess) and scaled by the change of
+//!                              time step, as the two bits say; the context also has the size
+//!                              of the time step
 //!     pressure_alt             as in version 6
 //!     gnss_alt                 guess as in version 6; the context also has the size of the
 //!                              pressure_alt error on the same fix
@@ -147,12 +149,17 @@ pub fn encode(igc: &[u8]) -> Result<Vec<u8>, EncodeError> {
 
 /// Research: like `encode`, with a file a little smaller that only this implementation reads.
 ///
-///   - latitude and longitude are coded together, with the guess "same speed, half of the last
-///     turn" (`arith::turn_guess`) instead of "same change as last time" on each, when that is
-///     smaller for this flight (one bit says which);
+///   - latitude and longitude are coded together. The guess can follow half of the last turn
+///     (`arith::turn_guess`) and can keep the speed, not the move, when the time between fixes
+///     changes; the encoder tries the four combinations and says which in two bits. The context
+///     also has the size of the time step;
 ///   - the GNSS altitude also learns from the size of the pressure altitude's error on the same fix.
 pub fn encode_v7(igc: &[u8]) -> Result<Vec<u8>, EncodeError> {
     encode_as(igc, VERSION_7)
+}
+
+fn track_guess(mode: u64) -> arith::TrackGuess {
+    arith::TrackGuess { turn: mode & 1 != 0, speed: mode & 2 != 0 }
 }
 
 fn encode_as(igc: &[u8], version: u8) -> Result<Vec<u8>, EncodeError> {
@@ -196,15 +203,16 @@ fn encode_as(igc: &[u8], version: u8) -> Result<Vec<u8>, EncodeError> {
         let [time, lat, lng, pressure_alt, gnss_alt] =
             fields.map(|field| fixes.iter().map(field).collect::<Vec<i64>>());
         arith::write_column(&mut enc, &time, true)?;
-        // The turn guess loses on some tracks (coarse positions, for one): try both, say which.
-        let size = |turn: bool| -> Result<usize, EncodeError> {
+        // No guess wins on every track (the turn loses on coarse positions, for one): try the
+        // four, and say which in two bits.
+        let mut best = (usize::MAX, 0);
+        for mode in 0..4 {
             let mut trial = arith::Encoder::new();
-            arith::write_track(&mut trial, &lat, &lng, turn)?;
-            Ok(trial.finish().len())
-        };
-        let turn = size(true)? < size(false)?;
-        enc.direct(u64::from(turn), 1);
-        arith::write_track(&mut enc, &lat, &lng, turn)?;
+            arith::write_track(&mut trial, &time, &lat, &lng, track_guess(mode))?;
+            best = best.min((trial.finish().len(), mode));
+        }
+        enc.direct(best.1, 2);
+        arith::write_track(&mut enc, &time, &lat, &lng, track_guess(best.1))?;
         arith::write_column(&mut enc, &pressure_alt, true)?;
         arith::write_linked(&mut enc, &gnss_alt, &pressure_alt)?;
     } else {
@@ -263,8 +271,8 @@ pub fn decode_with_limit(data: &[u8], memory_limit: usize) -> Result<Vec<u8>, De
     let mut columns: [Vec<i64>; 5] = Default::default();
     if version == VERSION_7 {
         columns[0] = arith::read_column(&mut dec, count, true)?;
-        let turn = dec.direct(1) != 0;
-        (columns[1], columns[2]) = arith::read_track(&mut dec, count, turn)?;
+        let how = track_guess(dec.direct(2));
+        (columns[1], columns[2]) = arith::read_track(&mut dec, &columns[0], how)?;
         columns[3] = arith::read_column(&mut dec, count, true)?;
         columns[4] = arith::read_linked(&mut dec, &columns[3])?;
     } else {

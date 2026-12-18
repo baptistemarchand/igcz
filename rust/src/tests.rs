@@ -321,3 +321,33 @@ fn version_7_changes_only_the_coded_part() {
     relabelled[MAGIC.len()] = VERSION;
     assert_ne!(decode(&relabelled).ok().as_deref(), Some(igc.as_bytes()));
 }
+
+#[test]
+fn version_7_with_uneven_time_steps() {
+    // Fixes every 1 to 4 s, one step back in time, one long gap.
+    let mut igc = String::from("AXSR\nHFDTE130621\n");
+    let mut t = 11 * 3600;
+    for i in 0..600i64 {
+        t += match i {
+            200 => -2,
+            400 => 900,
+            _ => 1 + i % 4,
+        };
+        let (lat, lng) = (45 * 60_000 + 49_164 + (t - 11 * 3600) * 3, 6 * 60_000 + 14_910 + (t - 11 * 3600) * 4);
+        igc += &format!(
+            "B{:02}{:02}{:02}{:02}{:05}N{:03}{:05}EA{:05}{:05}\n",
+            t / 3600,
+            t / 60 % 60,
+            t % 60,
+            lat / 60_000,
+            lat % 60_000,
+            lng / 60_000,
+            lng % 60_000,
+            1200 + i,
+            1250 + i
+        );
+    }
+    expect_round_trip(&igc);
+    let (v6, v7) = (encode(igc.as_bytes()).unwrap(), encode_v7(igc.as_bytes()).unwrap());
+    assert!(v7.len() * 100 < v6.len() * 80, "v6 {} bytes, v7 {} bytes", v6.len(), v7.len());
+}

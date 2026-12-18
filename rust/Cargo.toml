@@ -35,6 +35,11 @@ name = "joint"
 path = "src/bin/joint.rs"
 required-features = ["research"]
 
+[[bin]]
+name = "timestep"
+path = "src/bin/timestep.rs"
+required-features = ["research"]
+
 [profile.release]
 lto = true
 codegen-units = 1

@@ -418,9 +418,43 @@ pub fn read_linked(dec: &mut Decoder, leader: &[i64]) -> Result<Vec<i64>, Corrup
     Ok(values)
 }
 
+/// How to guess the next move of a track.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TrackGuess {
+    /// Half of the last turn (`turn_guess`), not "same move as last time".
+    pub turn: bool,
+    /// Same speed, not same move: the guess times (this time step / last time step).
+    pub speed: bool,
+}
+
+/// Time steps longer than this (in seconds) say little about the speed.
+const STEP_MAX: i64 = 60;
+/// Time step before a fix: 1 s or less, 2-3 s, 4-9 s, 10 s and more.
+const STEPS: usize = 4;
+
+fn step_class(step: i64) -> usize {
+    match step {
+        ..=1 => 0,
+        2..=3 => 1,
+        4..=9 => 2,
+        _ => 3,
+    }
+}
+
+/// `move_` grown or shrunk like the time step, when the two steps are usable and differ.
+fn at_same_speed(move_: i64, step: i64, last_step: i64) -> i64 {
+    let usable = |s: i64| (1..=STEP_MAX).contains(&s);
+    if !usable(step) || !usable(last_step) || step == last_step || move_.unsigned_abs() >= 1 << 40 {
+        return move_;
+    }
+    round_div(move_ * step, last_step)
+}
+
 /// The last two moves of a track, and the errors of the last two guesses on each axis.
 #[derive(Default)]
 struct Track {
+    time: i64,
+    last_step: i64,
     lat: i64,
     lng: i64,
     d1: (i64, i64),
@@ -430,11 +464,19 @@ struct Track {
 }
 
 impl Track {
-    fn guess(&self, turn: bool) -> (i64, i64) {
-        if turn { turn_guess(self.d1, self.d2, self.lat) } else { self.d1 }
+    /// The guess for the fix at `time`, and the class of its time step.
+    fn guess(&self, time: i64, how: TrackGuess) -> ((i64, i64), usize) {
+        let step = time.wrapping_sub(self.time);
+        let mut guess = if how.turn { turn_guess(self.d1, self.d2, self.lat) } else { self.d1 };
+        if how.speed {
+            guess = (at_same_speed(guess.0, step, self.last_step), at_same_speed(guess.1, step, self.last_step));
+        }
+        (guess, step_class(step))
     }
 
-    fn step(&mut self, lat: i64, lng: i64, d: (i64, i64), e: (i64, i64)) {
+    fn step(&mut self, time: i64, lat: i64, lng: i64, d: (i64, i64), e: (i64, i64)) {
+        self.last_step = time.wrapping_sub(self.time);
+        self.time = time;
         self.d2 = self.d1;
         self.d1 = d;
         self.lat_errors = (e.0, self.lat_errors.0);
@@ -442,39 +484,56 @@ impl Track {
         self.lat = lat;
         self.lng = lng;
     }
+
+    fn contexts(&self, class: usize) -> (usize, usize) {
+        (
+            context(self.lat_errors.0, self.lat_errors.1) * STEPS + class,
+            context(self.lng_errors.0, self.lng_errors.1) * STEPS + class,
+        )
+    }
 }
 
-/// Version 7. Latitude and longitude together, fix by fix: the guess is `turn_guess` (or, without
-/// `turn`, "same move as last time"), then each axis codes its own error with its own
-/// probabilities, as `write_column` does.
-pub fn write_track(enc: &mut Encoder, lat: &[i64], lng: &[i64], turn: bool) -> Result<(), NumberTooLarge> {
-    let (mut lat_model, mut lng_model): (Box<Model>, Box<Model>) = (Model::new(), Model::new());
+type TrackModel = Box<Model<{ CONTEXTS * STEPS }>>;
+
+/// Version 7. Latitude and longitude together, fix by fix, with the times of the fixes (already
+/// written). The guess is chosen by `how`; then each axis codes its own error with its own
+/// probabilities, as `write_column` does, the context also having the class of the time step.
+pub fn write_track(
+    enc: &mut Encoder,
+    time: &[i64],
+    lat: &[i64],
+    lng: &[i64],
+    how: TrackGuess,
+) -> Result<(), NumberTooLarge> {
+    let (mut lat_model, mut lng_model): (TrackModel, TrackModel) = (Model::new(), Model::new());
     let mut t = Track::default();
-    for (&a, &o) in lat.iter().zip(lng) {
+    for ((&time, &a), &o) in time.iter().zip(lat).zip(lng) {
         let d = (a.checked_sub(t.lat).ok_or(NumberTooLarge)?, o.checked_sub(t.lng).ok_or(NumberTooLarge)?);
-        let guess = t.guess(turn);
+        let (guess, class) = t.guess(time, how);
         let e = (d.0.checked_sub(guess.0).ok_or(NumberTooLarge)?, d.1.checked_sub(guess.1).ok_or(NumberTooLarge)?);
-        write_error(enc, &mut lat_model, e.0, context(t.lat_errors.0, t.lat_errors.1), t.lat_errors.0)?;
-        write_error(enc, &mut lng_model, e.1, context(t.lng_errors.0, t.lng_errors.1), t.lng_errors.0)?;
-        t.step(a, o, d, e);
+        let ctx = t.contexts(class);
+        write_error(enc, &mut lat_model, e.0, ctx.0, t.lat_errors.0)?;
+        write_error(enc, &mut lng_model, e.1, ctx.1, t.lng_errors.0)?;
+        t.step(time, a, o, d, e);
     }
     Ok(())
 }
 
-/// Reads `count` fixes: their latitudes and their longitudes.
-pub fn read_track(dec: &mut Decoder, count: usize, turn: bool) -> Result<(Vec<i64>, Vec<i64>), Corrupt> {
-    let (mut lat_model, mut lng_model): (Box<Model>, Box<Model>) = (Model::new(), Model::new());
-    let (mut lat, mut lng) = (Vec::with_capacity(count), Vec::with_capacity(count));
+/// Reads one fix per value of `time`: their latitudes and their longitudes.
+pub fn read_track(dec: &mut Decoder, time: &[i64], how: TrackGuess) -> Result<(Vec<i64>, Vec<i64>), Corrupt> {
+    let (mut lat_model, mut lng_model): (TrackModel, TrackModel) = (Model::new(), Model::new());
+    let (mut lat, mut lng) = (Vec::with_capacity(time.len()), Vec::with_capacity(time.len()));
     let mut t = Track::default();
-    for _ in 0..count {
-        let guess = t.guess(turn);
+    for &time in time {
+        let (guess, class) = t.guess(time, how);
+        let ctx = t.contexts(class);
         let e = (
-            read_error(dec, &mut lat_model, context(t.lat_errors.0, t.lat_errors.1), t.lat_errors.0)?,
-            read_error(dec, &mut lng_model, context(t.lng_errors.0, t.lng_errors.1), t.lng_errors.0)?,
+            read_error(dec, &mut lat_model, ctx.0, t.lat_errors.0)?,
+            read_error(dec, &mut lng_model, ctx.1, t.lng_errors.0)?,
         );
         let d = (guess.0.checked_add(e.0).ok_or(Corrupt)?, guess.1.checked_add(e.1).ok_or(Corrupt)?);
         let (a, o) = (t.lat.checked_add(d.0).ok_or(Corrupt)?, t.lng.checked_add(d.1).ok_or(Corrupt)?);
-        t.step(a, o, d, e);
+        t.step(time, a, o, d, e);
         lat.push(a);
         lng.push(o);
     }
@@ -585,35 +644,81 @@ mod tests {
         }
     }
 
+    const GUESSES: [TrackGuess; 4] = [
+        TrackGuess { turn: false, speed: false },
+        TrackGuess { turn: true, speed: false },
+        TrackGuess { turn: false, speed: true },
+        TrackGuess { turn: true, speed: true },
+    ];
+
     #[test]
     fn tracks_and_linked_columns_round_trip() {
         let lat: Vec<i64> = (0..3000i64).map(|i| 2_700_000 + i * 3 + (i * 7919) % 23).collect();
         let lng: Vec<i64> = (0..3000i64).map(|i| -360_000 + i * 2 - (i * 104_729) % 31).collect();
+        // Steps of 1 to 5 s, some long gaps, some fixes going back in time.
+        let mut clock = 40_000;
+        let time: Vec<i64> = (0..3000i64)
+            .map(|i| {
+                clock += if i % 97 == 0 {
+                    300
+                } else if i % 211 == 0 {
+                    -3
+                } else {
+                    1 + (i * 31) % 5
+                };
+                clock
+            })
+            .collect();
         let jumps = [0, i64::MAX / 4, -(i64::MAX / 4), 5, 5, 5, 1 << 40, 0, -7];
+        let odd_times = [i64::MIN, i64::MAX, 0, 1, 3, 3, -(1 << 50), 7, 9];
         let mut enc = Encoder::new();
-        write_track(&mut enc, &lat, &lng, true).unwrap();
-        write_track(&mut enc, &lat, &lng, false).unwrap();
-        write_track(&mut enc, &jumps, &jumps, true).unwrap();
-        write_track(&mut enc, &[], &[], true).unwrap();
+        for how in GUESSES {
+            write_track(&mut enc, &time, &lat, &lng, how).unwrap();
+            write_track(&mut enc, &odd_times, &jumps, &jumps, how).unwrap();
+            write_track(&mut enc, &[], &[], &[], how).unwrap();
+        }
         write_linked(&mut enc, &lng, &lat).unwrap();
         write_linked(&mut enc, &jumps, &jumps).unwrap();
         enc.direct(0b1011, 4);
         let data = enc.finish();
 
         let mut dec = Decoder::new(&data, 0);
-        assert_eq!(read_track(&mut dec, lat.len(), true).unwrap(), (lat.clone(), lng.clone()));
-        assert_eq!(read_track(&mut dec, lat.len(), false).unwrap(), (lat.clone(), lng.clone()));
-        assert_eq!(read_track(&mut dec, jumps.len(), true).unwrap(), (jumps.to_vec(), jumps.to_vec()));
-        assert_eq!(read_track(&mut dec, 0, true).unwrap(), (vec![], vec![]));
+        for how in GUESSES {
+            assert_eq!(read_track(&mut dec, &time, how).unwrap(), (lat.clone(), lng.clone()));
+            assert_eq!(read_track(&mut dec, &odd_times, how).unwrap(), (jumps.to_vec(), jumps.to_vec()));
+            assert_eq!(read_track(&mut dec, &[], how).unwrap(), (vec![], vec![]));
+        }
         assert_eq!(read_linked(&mut dec, &lat).unwrap(), lng);
         assert_eq!(read_linked(&mut dec, &jumps).unwrap(), jumps);
         assert_eq!(dec.direct(4), 0b1011);
     }
 
     #[test]
+    fn same_speed_follows_the_time_step() {
+        assert_eq!(at_same_speed(10, 2, 1), 20);
+        assert_eq!(at_same_speed(10, 1, 3), 3);
+        assert_eq!(at_same_speed(-10, 1, 4), -2); // -2.5 rounds up
+        assert_eq!(at_same_speed(10, 3, 3), 10);
+        assert_eq!(at_same_speed(10, 0, 1), 10);
+        assert_eq!(at_same_speed(10, -2, 1), 10);
+        assert_eq!(at_same_speed(10, 61, 1), 10);
+        assert_eq!(at_same_speed(1 << 40, 2, 1), 1 << 40);
+        // A track at 5 units per second, logged every 1 to 4 s: exact guesses but for the first two fixes.
+        let time: Vec<i64> = (0..500i64).scan(0, |t, i| Some(std::mem::replace(t, *t + 1 + i % 4))).collect();
+        let lat: Vec<i64> = time.iter().map(|t| t * 5).collect();
+        let size = |speed: bool| {
+            let mut enc = Encoder::new();
+            write_track(&mut enc, &time, &lat, &lat, TrackGuess { turn: false, speed }).unwrap();
+            enc.finish().len()
+        };
+        assert!(size(true) * 4 < size(false), "{} {}", size(true), size(false));
+    }
+
+    #[test]
     fn too_large_track_moves_are_refused() {
         let mut enc = Encoder::new();
-        assert_eq!(write_track(&mut enc, &[i64::MAX, -1], &[0, 0], true), Err(NumberTooLarge));
+        let how = TrackGuess { turn: true, speed: true };
+        assert_eq!(write_track(&mut enc, &[0, 1], &[i64::MAX, -1], &[0, 0], how), Err(NumberTooLarge));
         assert_eq!(write_linked(&mut enc, &[i64::MAX, -1], &[0, 0]), Err(NumberTooLarge));
     }
 }
