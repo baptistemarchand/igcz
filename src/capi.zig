@@ -1,6 +1,6 @@
 //! C entry points, for languages that load a shared library (the Python package uses them).
 //!
-//! `igcz_encode` and `igcz_decode` return null on success and the error name otherwise. On
+//! `igcz_encode`, `igcz_encode_v7` and `igcz_decode` return null on success and the error name otherwise. On
 //! success the result goes back to `igcz_free`; on failure there is nothing to free.
 
 const std = @import("std");
@@ -13,6 +13,11 @@ const gpa = std.heap.page_allocator;
 
 export fn igcz_encode(input: [*]const u8, len: usize, result: *[*]u8, result_len: *usize) ?[*:0]const u8 {
     return finish(igcz.encode(gpa, input[0..len]), result, result_len);
+}
+
+/// Research format: smaller files that `igcz_decode` also reads.
+export fn igcz_encode_v7(input: [*]const u8, len: usize, result: *[*]u8, result_len: *usize) ?[*:0]const u8 {
+    return finish(igcz.encodeV7(gpa, input[0..len]), result, result_len);
 }
 
 export fn igcz_decode(input: [*]const u8, len: usize, result: *[*]u8, result_len: *usize) ?[*:0]const u8 {

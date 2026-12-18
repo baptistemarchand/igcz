@@ -11,7 +11,7 @@
 //! position, the pressure altitude's error for the GNSS altitude.
 //!
 //! With a last argument, the table of the contexts that version 7 kept is written to that file,
-//! in the layout of `src/prefill_v7.bin`, and the flights it was learned on are listed in the
+//! in the layout of `experiments/prefill_v7.bin`, and the flights it was learned on are listed in the
 //! file named after it (for `corpus_v7`, which counts them apart).
 
 use std::collections::HashSet;

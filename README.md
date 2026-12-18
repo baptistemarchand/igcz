@@ -87,29 +87,6 @@ Requires Rust 1.88 or later. About 150 MB of IGC per second to encode and 190 MB
 
 Files from the Rust and the Zig tools are not the same bytes (their deflate implementations differ, by less than 0.1% in size), but each one decodes the files of the other.
 
-### Research: version 7
-
-The `v7-research` branch adds an experimental version 7, written by `igcz::encode_v7` (or `igcz encode --v7`) and read by the Rust implementation only. The Zig, Python and JavaScript ones do not know it, and `encode` still writes version 6. The questions asked for one error and the range coder are the same; what changes:
-
-- latitude and longitude are guessed together: the last move, turned by half of the last turn (which follows a glider circling in a thermal) and scaled when the time between fixes changes (same speed, not same move), in whole numbers only. The encoder tries with and without each and keeps the smallest for the flight;
-- every column starts from odds learned on 20,000 other flights (a table of 33 kB, part of the format), not from 50%, and its odds move faster on their first answers;
-- more things pick the set of odds: the time step and the direction of the last altitude change for the position, the last change of the column for the altitudes, the pressure altitude's error on the same fix for the GNSS altitude.
-
-Benchmark on the 184,287 flights of the FFVL corpus (64.1 GB of IGC), every file decoding back to the same bytes:
-
-| | Version 6 | Version 7 |
-|---|---|---|
-| Total size | 2,648 MB | 2,538 MB (4.19% smaller) |
-| Times smaller than IGC | 24.21 | 25.27 |
-| Flights that get smaller | | 184,280; 6 the same, 1 larger (+0.31%) |
-| Encoding, MB of IGC per second, one thread | 135 | 58 |
-| Decoding, MB of IGC per second, one thread | 170 | 127 |
-| Command line tool | 765 kB | 818 kB |
-
-The gain is the same (4.19%) on the 164,287 flights that the table was not learned on. Encoding is slower because the position is coded five times. Speeds were measured together on 400 flights, on a machine that was not idle: compare the two columns, not with the figure above.
-
-[`docs/v7-changes.html`](docs/v7-changes.html) explains each change with diagrams, its share of the gain and the layout of the table. `cargo run --release --features research --bin corpus_v7 -- <folder of .igcz>` repeats the benchmark, `--bin prefill_alt` learns the table again and compares the ways to start the odds, and `--bin joint` and `--bin timestep` repeat the earlier measurements that led to these changes.
-
 ## JavaScript
 
 ```sh
@@ -163,6 +140,29 @@ About 100 MB of IGC per second to encode and 200 MB/s to decode, on one thread.
 The [Rust tool](#rust) has the same commands.
 
 Decoding a folder recreates its tree in the output folder: each `x.igcz` becomes `x.igc`, any other file is copied. Files already there are overwritten. A file that fails is reported and the others go on; the exit code is then 1. The output folder cannot be the input folder or inside it.
+
+## Research: version 7
+
+The `v7-research` branch adds an experimental version 7 to every implementation: `decode` reads it, and it is written by `encodeV7` (Zig, JavaScript), `encode_v7` (Rust, Python) or `igcz encode --v7` (both command line tools). `encode` still writes version 6. The three implementations write the same coded bytes, which their tests check on a shared flight. The questions asked for one error and the range coder are the same; what changes:
+
+- latitude and longitude are guessed together: the last move, turned by half of the last turn (which follows a glider circling in a thermal) and scaled when the time between fixes changes (same speed, not same move), in whole numbers only. The encoder tries with and without each and keeps the smallest for the flight;
+- every column starts from odds learned on 20,000 other flights (a table of 33 kB, part of the format), not from 50%, and its odds move faster on their first answers;
+- more things pick the set of odds: the time step and the direction of the last altitude change for the position, the last change of the column for the altitudes, the pressure altitude's error on the same fix for the GNSS altitude.
+
+Benchmark on the 184,287 flights of the FFVL corpus (64.1 GB of IGC), every file decoding back to the same bytes:
+
+| | Version 6 | Version 7 |
+|---|---|---|
+| Total size | 2,648 MB | 2,538 MB (4.19% smaller) |
+| Times smaller than IGC | 24.21 | 25.27 |
+| Flights that get smaller | | 184,280; 6 the same, 1 larger (+0.31%) |
+| Encoding, MB of IGC per second, one thread | 135 | 58 |
+| Decoding, MB of IGC per second, one thread | 170 | 127 |
+| Command line tool | 765 kB | 818 kB |
+
+The figures are from the Rust implementation. The gain is the same (4.19%) on the 164,287 flights that the table was not learned on. Encoding is slower because the position is coded five times. Speeds were measured together on 400 flights, on a machine that was not idle: compare the two columns, not with the figure above.
+
+[`docs/v7-changes.html`](docs/v7-changes.html) explains each change with diagrams, its share of the gain and the layout of the table. `cargo run --release --features research --bin corpus_v7 -- <folder of .igcz>` repeats the benchmark, `--bin prefill_alt` learns the table again and compares the ways to start the odds, and `--bin joint` and `--bin timestep` repeat the earlier measurements that led to these changes.
 
 ## License
 

@@ -320,6 +320,42 @@ fn version_7_starts_from_learned_odds() {
     assert!(v7 * 100 < v6 * 90, "v6 {v6} bytes, v7 {v7} bytes for the fixes");
 }
 
+/// Whole numbers only, so that every implementation builds the same flight.
+fn shared_flight() -> String {
+    let mut igc = String::from("AXSR\nHFDTE130621\n");
+    let mut t = 11 * 3600;
+    for i in 0..400i64 {
+        t += 1 + i % 3;
+        let lat = 45 * 60_000 + 49_164 + i * 3 + (i * 7919) % 23;
+        let lng = 6 * 60_000 + 14_910 + i * 2 + (i * 104_729) % 31;
+        let alt = 1200 + (i / 50 % 3 - 1) * (i % 50) + (i * 31) % 3;
+        igc += &format!(
+            "B{:02}{:02}{:02}{:02}{:05}N{:03}{:05}EA{:05}{:05}\n",
+            t / 3600,
+            t / 60 % 60,
+            t % 60,
+            lat / 60_000,
+            lat % 60_000,
+            lng / 60_000,
+            lng % 60_000,
+            alt,
+            alt + 48 + (i * 5 % 2)
+        );
+    }
+    igc
+}
+
+#[test]
+fn same_bytes_in_every_implementation() {
+    // The end of the coded part depends on every answer before it. The Zig and Python tests
+    // expect the same bytes for the same flight.
+    let igc = shared_flight();
+    let v7 = encode_v7(igc.as_bytes()).unwrap();
+    assert_eq!(v7[v7.len() - 12..], [0xea, 0x68, 0x6c, 0x62, 0x15, 0x80, 0x2b, 0x38, 0xcf, 0x60, 0x80, 0x00]);
+    let v6 = encode(igc.as_bytes()).unwrap();
+    assert_eq!(v6[v6.len() - 12..], [0x21, 0x4b, 0x05, 0x25, 0xfa, 0x00, 0xd4, 0x74, 0xa7, 0x80, 0x00, 0x00]);
+}
+
 #[test]
 fn version_7_changes_only_the_coded_part() {
     let igc = with_header("\nB1159204549164N00614910EA011700130802507\nB1159214549168N00614909EA011680130602607\n");

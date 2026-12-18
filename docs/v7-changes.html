@@ -80,7 +80,7 @@
 <body>
 <main>
 <h1>What IGCZ version 7 changes</h1>
-<p class="sub">Version 7 is a research format, read and written by the Rust implementation only (<code>encode_v7</code>).
+<p class="sub">Version 7 is a research format. Every implementation reads it, and writes it on request (<code>encode_v7</code>, <code>encodeV7</code>, <code>igcz encode --v7</code>); <code>encode</code> still writes version 6.
 It keeps everything of version 6 that is not on this page: the layout of the file, the columns, the questions asked
 for one error and the way answers become bytes, all described in <a href="b-record-coding.html">b-record-coding.html</a>.
 On the 184,287 flights of the FFVL corpus its files are 4.19% smaller.</p>
@@ -272,7 +272,7 @@ cost above the best possible, 70.3 bits. Version 6 pays for the time it takes to
 thousand odds values, and most of them see few answers.</p>
 
 <h2>5. The table</h2>
-<p class="sub">The table is <code>rust/src/prefill_v7.bin</code>: 33,152 bytes, one per odds value, the probability of
+<p class="sub">The table is <code>experiments/prefill_v7.bin</code>: 33,152 bytes, one per odds value, the probability of
 “no” in 1/256 (the coder uses 8 times the byte, kept between 32 and 2016 out of 2048). It is the frequency of each
 answer over 20,000 flights of the corpus. It is part of the format: an encoder and a decoder must use the same bytes.</p>
 <div class="card">

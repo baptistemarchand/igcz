@@ -59,6 +59,11 @@ export async function encode(igc) {
   return run(await load(), "encode", toBytes(igc));
 }
 
+/** Research format (version 7): like `encode`, with a smaller file that `decode` also reads. */
+export async function encodeV7(igc) {
+  return run(await load(), "encodeV7", toBytes(igc));
+}
+
 /** Decodes an IGCZ file back to the exact IGC bytes it was made from. */
 export async function decode(igcz) {
   return run(await load(), "decode", toBytes(igcz));

@@ -297,7 +297,7 @@ impl<const N: usize> Model<N, true> {
 /// One block per `Table`, in that order. A block for `n` contexts is `exact[n]`,
 /// `negative[n][3]`, `more_digits[n][TABLE_DIGITS]`, then `digits[TABLE_DIGITS][128]`.
 /// `cargo run --release --features research --bin prefill_alt` writes it.
-static PREFILL: &[u8; PREFILL_LEN] = include_bytes!("prefill_v7.bin");
+static PREFILL: &[u8; PREFILL_LEN] = include_bytes!("../../experiments/prefill_v7.bin");
 
 /// Digit counts that the table covers: errors below 2^24.
 const TABLE_DIGITS: usize = 24;
@@ -873,6 +873,9 @@ mod tests {
         assert_eq!(turn_guess((7, -3), (0, 0), 2_700_000), (7, -3));
         assert_eq!(turn_guess((7, -3), (-7, 3), 0), (7, -3)); // U-turn
         assert_eq!(turn_guess((6000, 1), (5, 5), 0), (6000, 1));
+        // The same values as the Python tests: every implementation must find the same guess.
+        assert_eq!(turn_guess((30, 40), (40, 30), 2_700_000), (26, 45));
+        assert_eq!(turn_guess((-12, 5), (3, -9), -1_200_000), (-1, 14));
         assert_eq!(turn_guess((4999, -4999), (-4999, 4999), i64::MIN), (4999, -4999));
         // The largest moves, at every latitude, must not overflow.
         for lat in (0..=5_400_000).step_by(60_000) {

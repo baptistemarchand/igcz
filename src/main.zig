@@ -7,6 +7,8 @@ const igcz = @import("igcz");
 const usage =
     \\usage:
     \\  igcz encode <in.igc> <out.igcz>
+    \\  igcz encode --v7 <in.igc> <out.igcz>
+    \\                                   research format: smaller files that `decode` also reads
     \\  igcz decode <in.igcz> <out.igc>
     \\  igcz decode <folder> <out folder>
     \\                                   same tree with every .igcz decoded to .igc, other files copied
@@ -33,6 +35,14 @@ pub fn main(init: std.process.Init) !u8 {
         try w.print("{d} decoded, {d} copied, {d} failed\n", .{ totals.decoded, totals.copied, totals.failed });
         try w.flush();
         return if (totals.failed > 0) 1 else 0;
+    }
+    if (args.len == 5 and std.mem.eql(u8, args[1], "encode") and std.mem.eql(u8, args[2], "--v7")) {
+        const input = try cwd.readFileAlloc(io, args[3], gpa, .unlimited);
+        defer gpa.free(input);
+        const output = igcz.encodeV7(gpa, input) catch |err| return fail(args[3], err);
+        defer gpa.free(output);
+        try cwd.writeFile(io, .{ .sub_path = args[4], .data = output });
+        return 0;
     }
     if (args.len == 4 and (std.mem.eql(u8, args[1], "encode") or std.mem.eql(u8, args[1], "decode"))) {
         const input = try cwd.readFileAlloc(io, args[2], gpa, .unlimited);

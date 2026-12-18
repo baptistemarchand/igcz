@@ -24,6 +24,24 @@ with its own learned probabilities:
     mode 1: tail length of each fix
     position of each other line (index of the fix it comes before)
 
+Version 7 is research, written by encode_v7. The first part is the same. In the coded
+part the questions are the same, but every column starts from odds learned on other
+flights (prefill_v7.bin) and its odds move faster on their first answers. The five fix
+columns become:
+
+    time                     guess as in version 6
+    pressure_alt             guess as in version 6; the context also has the last change
+                             of the column (down 2+, down 1, level, up 1, up 2+)
+    gnss_alt                 the same, and the context also has the size of the
+                             pressure_alt error on the same fix
+    track guess              two plain bits: 1 = half of the last turn, 2 = same speed
+    lat and lng together     fix by fix; guess "same move as last time", turned by half
+                             of the last turn (arith.turn_guess) and scaled by the change
+                             of time step, as the two bits say; the context also has the
+                             size of the time step and the direction of the last change
+                             of the altitude (the pressure one, or the GNSS one when the
+                             pressure one is always 0)
+
 "Other lines" are every line that is not a regular B-line (headers, events,
 signature, malformed B-lines), kept as raw text with the index of the fix they
 come before, so the file can be rebuilt exactly.
@@ -33,12 +51,22 @@ import zlib
 from itertools import accumulate
 from pathlib import Path
 
-from arith import RangeDecoder, RangeEncoder, read_column, write_column
+from arith import (
+    RangeDecoder,
+    RangeEncoder,
+    read_altitude,
+    read_column,
+    read_track,
+    write_altitude,
+    write_column,
+    write_track,
+)
 from codec import decode_number, encode_number
 from igc import Fix, format_b, is_midnight_rollover, parse_b
 
 MAGIC = b"IGCZ"
 VERSION = 6
+VERSION_7 = 7  # research: version 6 with other odds and guesses in the coded part (see encode_v7)
 # Typical header text known to both sides (see make_primer.py). Part of the format:
 # a new primer needs a new VERSION, or older files would no longer decode.
 PRIMER = (Path(__file__).parent / "primer.txt").read_bytes()
@@ -249,21 +277,21 @@ def _read_tail(r):
     return fields, raw_text
 
 
-def _decode_tails(dec, count, fields, raw_text):
+def _decode_tails(dec, count, fields, raw_text, table=None):
     if fields is None:
         tails, offset = [], 0
-        for n in read_column(dec, count, slope=False):
+        for n in read_column(dec, count, slope=False, table=table):
             tails.append(raw_text[offset : offset + n])
             offset += n
         return tails
 
-    present = read_column(dec, count, slope=False)
+    present = read_column(dec, count, slope=False, table=table)
     parts = [[] for _ in range(count)]
     offset = 0
     for index, (width, kind) in enumerate(fields):
         owners = [i for i in range(count) if present[i] > index]
         if kind == NUMBER:
-            values = [_format_number(v, width) for v in read_column(dec, len(owners), slope=False)]
+            values = [_format_number(v, width) for v in read_column(dec, len(owners), slope=False, table=table)]
         else:
             values = [raw_text[offset + k * width : offset + (k + 1) * width] for k in range(len(owners))]
             offset += len(owners) * width
@@ -272,7 +300,18 @@ def _decode_tails(dec, count, fields, raw_text):
     return ["".join(p) for p in parts]
 
 
-def encode(raw, sections=None):
+def _moving_altitude(pressure_alt, gnss_alt):
+    """Version 7: the altitude whose changes the track looks at. Loggers without a pressure sensor
+    write 0 everywhere; the GNSS altitude then takes its place."""
+    return pressure_alt if any(pressure_alt) else gnss_alt
+
+
+def encode_v7(raw, sections=None):
+    """Research: like encode, with a smaller file (see the top of this file)."""
+    return encode(raw, sections, VERSION_7)
+
+
+def encode(raw, sections=None, version=VERSION):
     """Encode the bytes of an .igc file. `sections`, if given, receives the size in bytes of each part."""
     if sections is None:
         sections = {}
@@ -291,7 +330,7 @@ def encode(raw, sections=None):
         fixes.append(fix)
 
     w = Writer()
-    w.buf += MAGIC + bytes([VERSION])
+    w.buf += MAGIC + bytes([version])
     w.num(1 if eol == "\r\n" else 0)
 
     start = len(w.buf)
@@ -312,16 +351,42 @@ def encode(raw, sections=None):
     sections["extension layout and text"] = len(w.buf) - start
 
     enc = RangeEncoder()
-    for name in COLUMNS:
+    v7 = version == VERSION_7
+    if v7:
+        time, lat, lng, pressure_alt, gnss_alt = ([getattr(f, name) for f in fixes] for name in COLUMNS)
         start = enc.size()
-        write_column(enc, [getattr(f, name) for f in fixes], slope=True)
-        sections[name] = enc.size() - start
+        write_column(enc, time, slope=True, table="time")
+        sections["time"] = enc.size() - start
+        start = enc.size()
+        write_altitude(enc, pressure_alt)
+        sections["pressure_alt"] = enc.size() - start
+        start = enc.size()
+        write_altitude(enc, gnss_alt, pressure_alt)
+        sections["gnss_alt"] = enc.size() - start
+        # No guess wins on every track (the turn loses on coarse positions, for one): try the
+        # four, and say which in two bits.
+        start = enc.size()
+        alt = _moving_altitude(pressure_alt, gnss_alt)
+        sizes = []
+        for mode in range(4):
+            trial = RangeEncoder()
+            write_track(trial, time, lat, lng, alt, mode & 1, mode & 2)
+            sizes.append((len(trial.finish()), mode))
+        mode = min(sizes)[1]
+        enc.direct(mode, 2)
+        write_track(enc, time, lat, lng, alt, mode & 1, mode & 2)
+        sections["lat and lng"] = enc.size() - start
+    else:
+        for name in COLUMNS:
+            start = enc.size()
+            write_column(enc, [getattr(f, name) for f in fixes], slope=True)
+            sections[name] = enc.size() - start
     for name, values in tail_columns:
         start = enc.size()
-        write_column(enc, values, slope=False)
+        write_column(enc, values, slope=False, table="tail" if v7 else None)
         sections[name] = enc.size() - start
     start = enc.size()
-    write_column(enc, [position for position, _ in other_lines], slope=False)
+    write_column(enc, [position for position, _ in other_lines], slope=False, table="positions" if v7 else None)
     sections["other line positions"] = enc.size() - start
 
     return bytes(w.buf) + enc.finish()
@@ -329,8 +394,9 @@ def encode(raw, sections=None):
 
 def decode(data):
     """Rebuild the exact bytes of the original .igc file."""
-    if data[:4] != MAGIC or data[4] != VERSION:
-        raise ValueError(f"not an IGCZ v{VERSION} file")
+    if data[:4] != MAGIC or data[4] not in (VERSION, VERSION_7):
+        raise ValueError(f"not an IGCZ v{VERSION} or v{VERSION_7} file")
+    v7 = data[4] == VERSION_7
     r = Reader(data, 5)
     eol = "\r\n" if r.num() == 1 else "\n"
 
@@ -343,9 +409,17 @@ def decode(data):
     fields, raw_text = _read_tail(r)
 
     dec = RangeDecoder(data, r.pos)
-    columns = {name: read_column(dec, count, slope=True) for name in COLUMNS}
-    tails = _decode_tails(dec, count, fields, raw_text)
-    other_lines = list(zip(read_column(dec, other_count, slope=False), other_texts))
+    if v7:
+        columns = {"time": read_column(dec, count, slope=True, table="time")}
+        columns["pressure_alt"] = read_altitude(dec, count)
+        columns["gnss_alt"] = read_altitude(dec, count, columns["pressure_alt"])
+        mode = dec.direct(2)
+        alt = _moving_altitude(columns["pressure_alt"], columns["gnss_alt"])
+        columns["lat"], columns["lng"] = read_track(dec, columns["time"], alt, mode & 1, mode & 2)
+    else:
+        columns = {name: read_column(dec, count, slope=True) for name in COLUMNS}
+    tails = _decode_tails(dec, count, fields, raw_text, "tail" if v7 else None)
+    other_lines = list(zip(read_column(dec, other_count, slope=False, table="positions" if v7 else None), other_texts))
 
     lines = []
     k = 0

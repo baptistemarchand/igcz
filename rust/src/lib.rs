@@ -29,7 +29,7 @@
 //!     position of each other line (index of the fix it comes before)
 //! ```
 //!
-//! Version 7 is research, written by `encode_v7` and read by this implementation only. The first
+//! Version 7 is research, written by `encode_v7` (the Zig and Python implementations have it too). The first
 //! part is the same. In the coded part the questions are the same, but every column starts from
 //! odds learned on other flights (`arith::Table`) and its odds move faster on their first
 //! answers. The five fix columns become:
@@ -73,7 +73,7 @@ use std::ops::Range;
 
 pub const MAGIC: &[u8; 4] = b"IGCZ";
 pub const VERSION: u8 = 6;
-/// Research, Rust only: version 6 with two changes in the coded part (see `encode_v7`).
+/// Research: version 6 with other odds and guesses in the coded part (see `encode_v7`).
 pub const VERSION_7: u8 = 7;
 
 /// What `decode` accepts to allocate for one file. A damaged file can claim billions of fixes:
@@ -153,7 +153,7 @@ pub fn encode(igc: &[u8]) -> Result<Vec<u8>, EncodeError> {
     encode_as(igc, VERSION)
 }
 
-/// Research: like `encode`, with a smaller file that only this implementation reads.
+/// Research: like `encode`, with a smaller file that `decode` also reads.
 ///
 ///   - every column starts from odds learned on other flights, and its odds move faster on their
 ///     first answers;
