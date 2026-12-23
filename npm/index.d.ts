@@ -1,6 +1,6 @@
 /** Thrown when encoding or decoding fails. */
 export class IgczError extends Error {
-  /** The Zig error name: "NotIgcz", "UnsupportedVersion", "Corrupt", "MidnightRollover", "NumberTooLarge" or "OutOfMemory". */
+  /** The Zig error name: "NotIgcz", "UnsupportedVersion", "Corrupt", "NumberTooLarge" or "OutOfMemory". */
   code: string;
 }
 

@@ -10,7 +10,6 @@ _MESSAGES = {
     "NotIgcz": "not an IGCZ file",
     "UnsupportedVersion": "IGCZ file from another format version",
     "Corrupt": "truncated or damaged IGCZ file",
-    "MidnightRollover": "clock jumps back past midnight: not supported",
     "NumberTooLarge": "a value is too large to encode",
     "OutOfMemory": "out of memory",
 }

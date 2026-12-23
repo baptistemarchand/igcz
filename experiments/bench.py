@@ -24,7 +24,7 @@ from multiprocessing import Pool
 from pathlib import Path
 
 import corpus
-from igcz import UnsupportedFlight, decode, encode
+from igcz import decode, encode
 
 HERE = Path(__file__).parent
 OLD_IGCC_BYTES_PER_FIX = 16
@@ -35,7 +35,7 @@ def xz(data):
 
 
 def convert(job):
-    """Runs in a worker process. Returns ("ok", row, sections), ("refused", name, reason) or ("failed", name, why)."""
+    """Runs in a worker process. Returns ("ok", row, sections) or ("failed", name, why)."""
     path, with_xz = job
     name = path.name
     try:
@@ -49,8 +49,6 @@ def convert(job):
         t1 = time.perf_counter()
         decoded = decode(encoded)
         t2 = time.perf_counter()
-    except UnsupportedFlight as e:
-        return ("refused", name, str(e))
     except Exception as e:
         return ("failed", name, f"{type(e).__name__}: {e}")
     if decoded != raw:
@@ -135,7 +133,7 @@ def render_summary(rows, sections, file_count, problems, source, wall, args):
         "# IGCZ benchmark",
         "",
         f"- Source: {source}",
-        f"- Flights: {file_count:,} ({len(rows):,} converted, {kinds['refused']} refused, "
+        f"- Flights: {file_count:,} ({len(rows):,} converted, "
         f"{kinds['failed']} failed round trip, {kinds['unreadable']} unreadable)",
         f"- Fixes: {fixes:,}",
         f"- Wall time: {wall:.0f} s with {args.workers} processes",
@@ -191,7 +189,7 @@ def render_summary(rows, sections, file_count, problems, source, wall, args):
     for name, size in sections.most_common():
         out.append(f"| {name} | {size / 1e6:,.2f} MB | {100 * size / max(igcz, 1):.1f}% |")
 
-    for kind in ("failed", "unreadable", "refused"):
+    for kind in ("failed", "unreadable"):
         listed = [p for p in problems if p[0] == kind]
         if not listed:
             continue

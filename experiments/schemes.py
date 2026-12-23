@@ -17,7 +17,7 @@ import sys
 from collections import Counter
 from pathlib import Path
 
-from igcz import COLUMNS, UnsupportedFlight, encode
+from igcz import COLUMNS
 import igcz
 
 
@@ -101,10 +101,6 @@ def main():
     fixes = 0
     for path in sorted(folder.iterdir()):
         raw = path.read_bytes()
-        try:
-            encode(raw)
-        except UnsupportedFlight:
-            continue
         lines = raw.decode("latin-1").replace("\r\n", "\n").split("\n")
         parsed = [f for f in map(igcz._try_parse, lines) if f is not None]
         fixes += len(parsed)

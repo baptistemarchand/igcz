@@ -56,12 +56,10 @@ class IgczTest(unittest.TestCase):
 
     def test_errors_carry_the_zig_error_name(self):
         packed = igcz.encode(synthetic())
-        rollover = b"B2359594730000N00830000EA0100001000\nB0000014730000N00830000EA0100001000\n"
         for code, fn, data in (
             ("NotIgcz", igcz.decode, b"hello"),
             ("UnsupportedVersion", igcz.decode, b"IGCZ\xff" + packed[5:]),
             ("Corrupt", igcz.decode, packed[:40]),
-            ("MidnightRollover", igcz.encode, rollover),
         ):
             with self.subTest(code), self.assertRaises(igcz.IgczError) as caught:
                 fn(data)

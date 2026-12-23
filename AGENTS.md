@@ -38,7 +38,7 @@ cd experiments && python3 bench.py --corpus --sample 1000   # results/corpus/sum
 - Any change to the format or to `primer.txt` needs a new `VERSION` in `igcz.py` and `version` in `src/igcz.zig`.
 - A change goes into the three implementations (Python, Zig, Rust), then gets a cross-check: Python files decode in Zig and Zig files decode in Python, on a corpus sample.
 - Encoded files are not byte-identical between implementations: the deflate of Zig and of Rust (`miniz_oxide`) differ from zlib (Zig about 0.1% bigger, Rust under 0.01%). Compare by decoding, not by bytes.
-- Midnight rollover (time jumps back more than 12 h) is refused on purpose. Negative altitudes are supported.
+- The clock may jump back, by a few seconds or past midnight UTC: no flight is refused for its times. Negative altitudes are supported.
 - The Zig encoder mirrors Python's lenient `int()` (`pyInt`) so both pick the same extension layout.
 
 ## Workflow
