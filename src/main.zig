@@ -310,7 +310,6 @@ const CappedAllocator = struct {
 
 const Stats = struct {
     ok: usize = 0,
-    refused: usize = 0,
     failed: usize = 0,
     igc_bytes: u64 = 0,
     igcz_bytes: u64 = 0,
@@ -320,14 +319,13 @@ const Stats = struct {
     fn print(s: Stats) void {
         const mb = @as(f64, @floatFromInt(s.igc_bytes)) / 1e6;
         std.debug.print(
-            \\{d} converted, {d} refused, {d} failed
+            \\{d} converted, {d} failed
             \\IGC  {d:.2} MB
             \\IGCZ {d:.2} MB ({d:.1}x smaller)
             \\encode {d:.1} MB of IGC per second, decode {d:.1} MB per second (one thread)
             \\
         , .{
             s.ok,
-            s.refused,
             s.failed,
             mb,
             @as(f64, @floatFromInt(s.igcz_bytes)) / 1e6,
@@ -353,8 +351,8 @@ fn check(gpa: std.mem.Allocator, io: std.Io, dir: std.Io.Dir, name: []const u8, 
 
     const t0: std.Io.Timestamp = .now(io, .awake);
     const encoded = igcz.encode(gpa, raw) catch |err| {
-        if (err == error.MidnightRollover) stats.refused += 1 else stats.failed += 1;
-        std.debug.print("{s} {s}: {t}\n", .{ if (err == error.MidnightRollover) "REFUSED" else "FAILED", name, err });
+        stats.failed += 1;
+        std.debug.print("FAILED {s}: {t}\n", .{ name, err });
         return;
     };
     defer gpa.free(encoded);

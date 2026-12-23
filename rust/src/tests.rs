@@ -173,9 +173,8 @@ fn small_step_back_in_time_is_kept() {
 }
 
 #[test]
-fn midnight_rollover_is_refused() {
-    let igc = "B2359594549164N00614910EA0117001308\nB0000004549168N00614909EA0116801306\n";
-    assert_eq!(encode(igc.as_bytes()), Err(EncodeError::MidnightRollover));
+fn midnight_rollover_is_kept() {
+    expect_round_trip("B2359594549164N00614910EA0117001308\nB0000004549168N00614909EA0116801306\n");
 }
 
 #[test]

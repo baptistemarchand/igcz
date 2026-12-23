@@ -326,7 +326,6 @@ fn without_last_letter(path: &Path) -> PathBuf {
 #[derive(Default)]
 struct Stats {
     ok: usize,
-    refused: usize,
     failed: usize,
     igc_bytes: u64,
     igcz_bytes: u64,
@@ -338,7 +337,7 @@ impl Stats {
     fn print(&self) {
         let mb = self.igc_bytes as f64 / 1e6;
         let seconds = |time: Duration| time.as_secs_f64().max(1e-9);
-        eprintln!("{} converted, {} refused, {} failed", self.ok, self.refused, self.failed);
+        eprintln!("{} converted, {} failed", self.ok, self.failed);
         eprintln!("IGC  {mb:.2} MB");
         eprintln!(
             "IGCZ {:.2} MB ({:.1}x smaller)",
@@ -383,13 +382,8 @@ fn check(path: &Path, name: &str, stats: &mut Stats) {
     let encoded = match igcz::encode(&raw) {
         Ok(encoded) => encoded,
         Err(err) => {
-            let refused = err == igcz::EncodeError::MidnightRollover;
-            if refused {
-                stats.refused += 1;
-            } else {
-                stats.failed += 1;
-            }
-            eprintln!("{} {name}: {err}", if refused { "REFUSED" } else { "FAILED" });
+            stats.failed += 1;
+            eprintln!("FAILED {name}: {err}");
             return;
         }
     };

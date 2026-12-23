@@ -1,7 +1,7 @@
 //! Research helpers, behind the `research` feature: not part of the format.
 
 use crate::bline::{self, Fix};
-use crate::{EncodeError, Lines, Out, is_midnight_rollover, write_tail};
+use crate::{EncodeError, Lines, Out, write_tail};
 
 /// Name, values, and whether the guess is "same change as last time".
 pub type Column = (&'static str, Vec<i64>, bool);
@@ -20,11 +20,6 @@ pub fn columns(igc: &[u8]) -> Result<Vec<Column>, EncodeError> {
             positions.push(fixes.len() as i64);
             continue;
         };
-        if let Some(last) = fixes.last()
-            && is_midnight_rollover(last.time, fix.time)
-        {
-            return Err(EncodeError::MidnightRollover);
-        }
         fixes.push(fix);
     }
     let tail_columns = write_tail(&mut Out(Vec::new()), &fixes, &others);

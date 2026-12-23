@@ -87,8 +87,6 @@ const FIELD_TEXT: i64 = 1;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EncodeError {
-    /// The clock jumps back by more than 12 hours: the format refuses those flights.
-    MidnightRollover,
     /// A value too large for the coder (cannot come from a B-line in practice).
     NumberTooLarge,
 }
@@ -188,11 +186,6 @@ fn encode_as(igc: &[u8], version: u8) -> Result<Vec<u8>, EncodeError> {
             positions.push(fixes.len() as i64);
             continue;
         };
-        if let Some(last) = fixes.last()
-            && is_midnight_rollover(last.time, fix.time)
-        {
-            return Err(EncodeError::MidnightRollover);
-        }
         fixes.push(fix);
     }
 
@@ -351,11 +344,6 @@ pub fn decode_with_limit(data: &[u8], memory_limit: usize) -> Result<Vec<u8>, De
         return Err(DecodeError::Corrupt); // a position out of order or out of range
     }
     Ok(out)
-}
-
-pub fn is_midnight_rollover(previous_time: i64, time: i64) -> bool {
-    // Loggers sometimes step back a few seconds; only a jump back of half a day is midnight.
-    time < previous_time - 12 * 3600
 }
 
 /// The lines of a file: what is between two line endings, with the same pieces as a split

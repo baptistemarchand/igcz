@@ -66,8 +66,6 @@ const field_text = 1;
 
 pub const EncodeError = error{
     OutOfMemory,
-    /// The clock jumps back by more than 12 hours: the format refuses those flights.
-    MidnightRollover,
     /// A value too large for the coder (cannot come from a B-line in practice).
     NumberTooLarge,
 };
@@ -118,8 +116,6 @@ fn encodeAs(gpa: Allocator, igc: []const u8, format: u8) EncodeError![]u8 {
             try positions.append(arena, @intCast(fixes.items.len));
             continue;
         };
-        if (fixes.items.len > 0 and isMidnightRollover(fixes.items[fixes.items.len - 1].time, fix.time))
-            return error.MidnightRollover;
         try fixes.append(arena, fix);
     }
 
@@ -247,11 +243,6 @@ pub fn decode(gpa: Allocator, data: []const u8) DecodeError![]u8 {
     }
     if (k != other_count) return error.Corrupt; // a position out of order or out of range
     return out.toOwnedSlice() catch error.OutOfMemory;
-}
-
-pub fn isMidnightRollover(previous_time: i64, time: i64) bool {
-    // Loggers sometimes step back a few seconds; only a jump back of half a day is midnight.
-    return time < previous_time - 12 * 3600;
 }
 
 /// The bytes part being written.
@@ -753,9 +744,9 @@ test "small step back in time is kept" {
         "\nB1159084549168N00614909EA011680130602607\n");
 }
 
-test "midnight rollover is refused" {
-    try testing.expectError(error.MidnightRollover, encode(testing.allocator, "B2359594549164N00614910EA0117001308\n" ++
-        "B0000004549168N00614909EA0116801306\n"));
+test "midnight rollover is kept" {
+    try expectRoundTrip("B2359594549164N00614910EA0117001308\n" ++
+        "B0000004549168N00614909EA0116801306\n");
 }
 
 test "negative altitudes" {

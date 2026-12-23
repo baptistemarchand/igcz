@@ -62,7 +62,7 @@ from arith import (
     write_track,
 )
 from codec import decode_number, encode_number
-from igc import Fix, format_b, is_midnight_rollover, parse_b
+from igc import Fix, format_b, parse_b
 
 MAGIC = b"IGCZ"
 VERSION = 6
@@ -74,10 +74,6 @@ TAIL_START = 35  # index in a B-line where the extension fields begin
 COLUMNS = ("time", "lat", "lng", "pressure_alt", "gnss_alt")
 NUMBER, RAW = 0, 1
 MAX_NUMBER_WIDTH = 12  # wider fields stay text: their values could overflow the coder
-
-
-class UnsupportedFlight(Exception):
-    """A flight the format deliberately refuses (midnight rollover)."""
 
 
 class Writer:
@@ -325,8 +321,6 @@ def encode(raw, sections=None, version=VERSION):
         if fix is None:
             other_lines.append((len(fixes), line))
             continue
-        if fixes and is_midnight_rollover(fixes[-1].time, fix.time):
-            raise UnsupportedFlight("midnight rollover")
         fixes.append(fix)
 
     w = Writer()

@@ -17,7 +17,7 @@ const igc = await decode(packed);              // Uint8Array, the exact original
 - `encodeV7(igc)` is `encode` in the research format (version 7): a file about 4% smaller, that `decode` also reads.
 - `decode(igcz)` takes a `Uint8Array` or `ArrayBuffer`.
 - `version()` gives the IGCZ format version of this build. Files from another version are refused.
-- Failures reject with an `IgczError` whose `code` is `NotIgcz`, `UnsupportedVersion`, `Corrupt`, `MidnightRollover`, `NumberTooLarge` or `OutOfMemory`.
+- Failures reject with an `IgczError` whose `code` is `NotIgcz`, `UnsupportedVersion`, `Corrupt`, `NumberTooLarge` or `OutOfMemory`.
 
 Files made here decode with the Zig and Python implementations, and the other way around. The format is described at the top of [`src/igcz.zig`](https://github.com/baptistemarchand/igcz/blob/main/src/igcz.zig). There is also a [converter in the browser](https://baptistemarchand.github.io/igcz/).
 
