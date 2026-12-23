@@ -1,7 +1,6 @@
 """Read B-records (one GPS point per line) into numbers, and write them back."""
 
 import glob
-import sys
 
 
 class Fix:
@@ -58,13 +57,8 @@ def format_b(fix):
     )
 
 
-def is_midnight_rollover(previous_time, time):
-    """Loggers sometimes step back a few seconds; only a jump back of half a day is midnight."""
-    return time < previous_time - 12 * 3600
-
-
 def read_fixes(path):
-    """All fixes of one .igc file. Logs an error and stops at a midnight rollover."""
+    """All fixes of one .igc file."""
     # latin-1 never fails, and some headers contain non-ASCII bytes.
     with open(path, encoding="latin-1") as f:
         lines = f.read().splitlines()
@@ -74,9 +68,6 @@ def read_fixes(path):
         if not line.startswith("B"):
             continue
         fix = parse_b(line)
-        if fixes and is_midnight_rollover(fixes[-1].time, fix.time):
-            print(f"ERROR {path}: midnight rollover, stopping", file=sys.stderr)
-            break
         fixes.append(fix)
     return fixes
 
