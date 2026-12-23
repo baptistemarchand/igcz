@@ -16,6 +16,7 @@ const USAGE: &str = "\
 usage:
   igcz encode <in.igc> <out.igcz>
   igcz decode <in.igcz> <out.igc>
+                                   for both, `-` reads the standard input or writes the standard output
   igcz decode <folder> <out folder>
                                    same tree with every .igcz decoded to .igc, other files copied
   igcz check <file or folder>...   round trip every file (.igc, or .gz holding an .igc),
@@ -106,13 +107,26 @@ impl From<igcz::DecodeError> for Error {
 
 /// Encodes or decodes one file. An error comes with the path it is about.
 fn convert<'a>(encode: bool, input: &'a Path, output: &'a Path) -> Result<(), (&'a Path, Error)> {
-    let data = fs::read(input).map_err(|err| (input, err.into()))?;
+    let dash = Path::new("-");
+    let data = if input == dash {
+        let mut data = Vec::new();
+        io::stdin().lock().read_to_end(&mut data).map(|_| data)
+    } else {
+        fs::read(input)
+    }
+    .map_err(|err| (input, err.into()))?;
     let converted = if encode {
         igcz::encode(&data).map_err(|err| (input, Error::Encode(err)))?
     } else {
         igcz::decode(&data).map_err(|err| (input, Error::Decode(err)))?
     };
-    fs::write(output, converted).map_err(|err| (output, err.into()))
+    if output == dash {
+        let mut out = io::stdout().lock();
+        out.write_all(&converted).and_then(|()| out.flush())
+    } else {
+        fs::write(output, converted)
+    }
+    .map_err(|err| (output, err.into()))
 }
 
 #[derive(Debug, Default, PartialEq, Eq)]
