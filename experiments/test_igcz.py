@@ -5,7 +5,7 @@ import unittest
 import arith
 from bits import BitReader, BitWriter, read_column, write_column
 from codec import decode_number, encode_number
-from igcz import UnsupportedFlight, decode, encode
+from igcz import decode, encode
 
 HEADER = "AXSR\nHFDTE130621\nI023638TAS3940SIU"
 
@@ -221,12 +221,11 @@ class FormatTest(unittest.TestCase):
             "B1159084549168N00614909EA011680130602607",
         ))
 
-    def test_midnight_rollover_is_refused(self):
-        with self.assertRaises(UnsupportedFlight):
-            encode(flight(
-                "B2359594549164N00614910EA0117001308",
-                "B0000004549168N00614909EA0116801306",
-            ))
+    def test_midnight_rollover_is_kept(self):
+        self.assertRoundTrip(flight(
+            "B2359594549164N00614910EA0117001308",
+            "B0000004549168N00614909EA0116801306",
+        ))
 
     def test_negative_altitudes(self):
         self.assertRoundTrip(flight(
