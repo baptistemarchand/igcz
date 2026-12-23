@@ -4,7 +4,6 @@ const messages = {
   NotIgcz: "not an IGCZ file",
   UnsupportedVersion: "IGCZ file from another format version",
   Corrupt: "truncated or damaged IGCZ file",
-  MidnightRollover: "clock jumps back past midnight: not supported",
   NumberTooLarge: "a value is too large to encode",
   OutOfMemory: "out of memory",
 };
@@ -57,6 +56,11 @@ function toBytes(input) {
 /** Encodes an IGC file (text or bytes) to IGCZ. Decoding gives back the exact same bytes. */
 export async function encode(igc) {
   return run(await load(), "encode", toBytes(igc));
+}
+
+/** Research format (version 7): like `encode`, with a smaller file that `decode` also reads. */
+export async function encodeV7(igc) {
+  return run(await load(), "encodeV7", toBytes(igc));
 }
 
 /** Decodes an IGCZ file back to the exact IGC bytes it was made from. */

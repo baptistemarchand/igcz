@@ -1,0 +1,387 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>What IGCZ version 7 changes</title>
+<style>
+  :root {
+    --page: #f9f9f9; --surface: #ffffff; --ink: #191919; --ink2: #666666; --line: #d9d9d9;
+    --taken: #257de0; --taken-soft: #cce3fd; --other: #efefef; --v7: #f47230; --v7-soft: #fde6d9;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --page: #0b0b0b; --surface: #191919; --ink: #efefef; --ink2: #9c9c9c; --line: #3a3a3a;
+      --taken: #338ced; --taken-soft: #0e3d7e; --other: #383838; --v7: #e76624; --v7-soft: #4a2410;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--page); color: var(--ink); font: 16px/1.5 system-ui, sans-serif; }
+  main { max-width: 980px; margin: 0 auto; padding: 32px 20px 64px; }
+  h1 { font-size: 28px; margin: 0 0 4px; }
+  h2 { font-size: 20px; margin: 40px 0 8px; }
+  p { margin: 8px 0; max-width: 70ch; }
+  .sub { color: var(--ink2); }
+  .card { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 16px; margin: 16px 0; overflow-x: auto; }
+  code, .mono { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 14px; }
+  .v7 { background: var(--v7-soft); border: 1px solid var(--v7); border-radius: 4px; padding: 0 5px; font-size: 13px; white-space: nowrap; }
+  .record { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 12px; }
+  .record div { border: 1px solid var(--line); border-radius: 6px; padding: 4px 8px; text-align: center; }
+  .record small { display: block; color: var(--ink2); font-family: system-ui, sans-serif; font-size: 12px; }
+  .steps { display: flex; flex-wrap: wrap; align-items: stretch; gap: 6px; }
+  .steps > div { flex: 1 1 130px; border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; font-size: 14px; }
+  .steps b { display: block; font-size: 15px; }
+  .steps .arrow { flex: 0 0 auto; border: 0; padding: 0; align-self: center; color: var(--ink2); }
+  table { border-collapse: collapse; font-size: 14px; margin-top: 12px; }
+  th, td { text-align: left; padding: 5px 14px 5px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--ink2); font-weight: 500; }
+  svg { display: block; width: 100%; height: auto; min-width: 640px; }
+  svg text { fill: var(--ink); font: 13px system-ui, sans-serif; }
+  svg .dim { fill: var(--ink2); }
+  svg .box { fill: var(--surface); stroke: var(--ink2); stroke-width: 1.2; }
+  svg .q { fill: var(--taken-soft); stroke: var(--taken); stroke-width: 1.2; }
+  svg .end { fill: var(--other); stroke: var(--ink2); stroke-width: 1.2; }
+  svg .new { fill: var(--v7-soft); stroke: var(--v7); stroke-width: 1.2; }
+  svg .edge { fill: none; stroke: var(--ink2); stroke-width: 1.4; marker-end: url(#tip); }
+  svg .taken { fill: var(--taken); }
+  svg .other { fill: var(--other); }
+  svg .funnel { fill: var(--taken-soft); opacity: .55; }
+  svg .inbar { fill: #ffffff; font-weight: 600; }
+  svg .track { fill: none; stroke: var(--ink); stroke-width: 2; }
+  svg .ext { fill: none; stroke: var(--ink2); stroke-width: 1.4; stroke-dasharray: 5 5; }
+  svg .g7 { fill: none; stroke: var(--v7); stroke-width: 2.5; }
+  svg .ang { fill: none; stroke: var(--taken); stroke-width: 1.6; }
+  svg .fix { fill: var(--ink); stroke: var(--surface); stroke-width: 2; }
+  svg .ghost { fill: var(--surface); stroke: var(--ink2); stroke-width: 1.5; stroke-dasharray: 3 2; }
+  svg .ring { fill: var(--surface); stroke: var(--v7); stroke-width: 2.5; }
+  svg .tick { stroke: var(--ink2); stroke-width: 1; }
+  svg .mark { fill: var(--ink2); font: 10px ui-monospace, Menlo, Consolas, monospace; paint-order: stroke; stroke: var(--surface); stroke-width: 3; }
+  svg .link { fill: none; stroke: var(--ink); stroke-width: 1; stroke-dasharray: 2 3; }
+  svg .mark.here { fill: var(--ink); font-weight: 700; }
+  svg .cursor { fill: none; stroke: var(--ink); stroke-width: 2.5; stroke-linejoin: round; }
+  svg .cursor-halo { fill: none; stroke: var(--surface); stroke-width: 5.5; stroke-linejoin: round; }
+  svg .num { font-variant-numeric: tabular-nums; }
+  .legend { display: flex; gap: 18px; font-size: 14px; color: var(--ink2); margin-bottom: 8px; flex-wrap: wrap; }
+  .legend i { display: inline-block; width: 12px; height: 12px; border-radius: 3px; vertical-align: -1px; margin-right: 6px; }
+  .steps.seven > div:not(.arrow) { flex-basis: 96px; padding: 8px; }
+  .steps .changed { border-color: var(--v7); background: var(--v7-soft); }
+  .steps .same { color: var(--ink2); }
+  td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  svg .six { fill: var(--other); stroke: var(--ink2); stroke-width: 1.2; }
+  svg .line6 { fill: none; stroke: var(--ink2); stroke-width: 2; }
+  svg .line7 { fill: none; stroke: var(--v7); stroke-width: 2; }
+  svg .line7b { fill: none; stroke: var(--v7); stroke-width: 2; stroke-dasharray: 5 4; }
+  svg .truth { stroke: var(--ink); stroke-width: 1; stroke-dasharray: 2 4; }
+  svg .grid { stroke: var(--line); stroke-width: 1; }
+  svg .cross { stroke: var(--ink2); stroke-width: 1; }
+  .tip { font-size: 13px; color: var(--ink2); min-height: 20px; margin: 4px 0 0; }
+</style>
+</head>
+<body>
+<main>
+<h1>What IGCZ version 7 changes</h1>
+<p class="sub">Version 7 is a research format. Every implementation reads it, and writes it on request (<code>encode_v7</code>, <code>encodeV7</code>, <code>igcz encode --v7</code>); <code>encode</code> still writes version 6.
+It keeps everything of version 6 that is not on this page: the layout of the file, the columns, the questions asked
+for one error and the way answers become bytes, all described in <a href="b-record-coding.html">b-record-coding.html</a>.
+On the 184,287 flights of the FFVL corpus its files are 4.19% smaller.</p>
+
+<h2>1. Where the changes are</h2>
+<div class="card">
+  <div class="legend">
+    <span><i style="background:var(--v7-soft);border:1px solid var(--v7)"></i>changed in version 7</span>
+    <span><i style="border:1px solid var(--line)"></i>as in version 6</span>
+  </div>
+  <div class="steps seven">
+    <div class="same"><b>Columns</b>One column of whole numbers per field.</div>
+    <div class="arrow">→</div>
+    <div class="changed"><b>Guess</b>The position follows the turn and the speed (part 2).</div>
+    <div class="arrow">→</div>
+    <div class="same"><b>Error</b>actual − guess.</div>
+    <div class="arrow">→</div>
+    <div class="changed"><b>Context</b>More things pick the set of odds (part 3).</div>
+    <div class="arrow">→</div>
+    <div class="same"><b>Questions</b>The same yes/no questions.</div>
+    <div class="arrow">→</div>
+    <div class="changed"><b>Odds</b>They start from a table and learn faster at first (part 4).</div>
+    <div class="arrow">→</div>
+    <div class="same"><b>Bytes</b>The same range coder.</div>
+  </div>
+  <table>
+    <tr><th>Change</th><th>What it does</th><th class="n">Size of the files</th></tr>
+    <tr><td>Position guess</td><td>latitude and longitude together: half of the last turn, same speed when the time step changes; the time step in the context</td><td class="n">−1.75%</td></tr>
+    <tr><td>Linked altitudes</td><td>the GNSS altitude knows the size of the pressure altitude's error on the same fix</td><td class="n">−0.71%</td></tr>
+    <tr><td>Starting odds</td><td>every column starts from a table learned on other flights</td><td class="n">−0.94%</td></tr>
+    <tr><td>Fast first steps</td><td>odds move quickly on their first answers</td><td class="n">−0.10%</td></tr>
+    <tr><td>Altitude in the context</td><td>the last change of the altitude picks the odds of the position and of the altitudes</td><td class="n">−0.67%</td></tr>
+    <tr><td><b>All of them</b></td><td>as written by <code>encode_v7</code></td><td class="n"><b>−4.17%</b></td></tr>
+  </table>
+  <p class="sub">Measured on 500 flights that the table was not learned on, each change added to the ones above it.
+  Without a table, the altitude contexts gain nothing: too many sets of odds to learn from 50% in one flight.</p>
+</div>
+<p class="sub">The order of the columns changes too: time, pressure altitude, GNSS altitude, then the position, which
+needs the altitudes of the fixes before it. Two plain bits before the position say which guess the flight uses.</p>
+
+<h2>2. The guess for the position</h2>
+<p class="sub">Latitude and longitude are guessed together, from the last two moves. The turn measured between them is
+carried on to the next move at half strength: a pilot who is turning keeps turning, but part of the measured angle
+is GPS noise. Longitudes are first multiplied by the cosine of the latitude, so that the angle is the one on the ground.</p>
+<div class="card">
+  <div class="legend">
+    <span><i style="background:var(--ink);border-radius:50%"></i>recorded fix</span>
+    <span><i style="border:2px solid var(--v7);border-radius:50%"></i>v7 guess</span>
+    <span><i style="border:1.5px dashed var(--ink2);border-radius:50%"></i>other guesses</span>
+  </div>
+<svg viewBox="0 0 980 490" role="img" aria-label="How the next position is guessed from the last three fixes">
+  <path class="track" d="M40.0 440.0L227.1 407.0L349.2 261.5"/>
+  <path class="ext" d="M227.1 407.0L320.7 390.5"/>
+  <path class="ext" d="M349.2 261.5L471.4 115.9"/>
+  <path class="ext" d="M349.2 261.5L349.2 71.5"/>
+  <path class="g7" d="M349.2 261.5L414.2 82.9"/>
+  <path class="ang" d="M278.3 398.0A52 52 0 0 0 260.5 367.2"/>
+  <path class="ang" d="M396.8 204.8A74 74 0 0 0 374.6 191.9"/>
+  <text x="288" y="376" text-anchor="middle">θ</text>
+  <text x="395" y="186" text-anchor="middle">θ/2</text>
+  <circle class="fix" cx="40.0" cy="440.0" r="5"/><circle class="fix" cx="227.1" cy="407.0" r="5"/><circle class="fix" cx="349.2" cy="261.5" r="5"/>
+  <circle class="ghost" cx="471.4" cy="115.9" r="5"/><circle class="ghost" cx="349.2" cy="71.5" r="5"/><circle class="ring" cx="414.2" cy="82.9" r="6"/><circle class="fix" cx="423.2" cy="94.9" r="4"/>
+  <text x="34" y="464">fix n−3</text>
+  <text x="231" y="431">fix n−2</text>
+  <text x="361" y="267">fix n−1</text>
+  <text class="dim" x="134" y="446" text-anchor="middle">move d2</text>
+  <text class="dim" x="276" y="334" text-anchor="end">move d1</text>
+  <text x="483" y="136">v6: same move</text>
+  <text class="dim" x="483" y="153">turn forgotten</text>
+  <text x="337" y="69" text-anchor="end">whole turn θ</text>
+  <text class="dim" x="337" y="86" text-anchor="end">follows the GPS noise: worse than v6</text>
+  <text x="418" y="53" style="font-weight:600">v7: half of the turn</text>
+  <text class="dim" x="418" y="70">the one that is kept</text>
+  <text x="433" y="101">actual fix</text>
+
+  <rect class="box" x="610" y="14" width="350" height="44" rx="6"/>
+  <text x="785" y="41" text-anchor="middle">last move d1 = fix n−1 − fix n−2</text>
+  <path class="edge" d="M785 58V92"/>
+  <rect class="new" x="610" y="94" width="350" height="84" rx="6"/>
+  <text x="624" y="117" style="font-weight:600">Turn (flag 1 of the flight)</text>
+  <text x="624" y="138">rotate d1 by half the angle from d2 to d1</text>
+  <text class="dim" x="624" y="160">kept as is after a stop, a jump (9 km) or a U-turn</text>
+  <path class="edge" d="M785 178V212"/>
+  <rect class="new" x="610" y="214" width="350" height="84" rx="6"/>
+  <text x="624" y="237" style="font-weight:600">Speed (flag 2 of the flight)</text>
+  <text x="624" y="258">multiply by time step ÷ last time step</text>
+  <text class="dim" x="624" y="280">only if both steps are 1 to 60 s and differ</text>
+  <path class="edge" d="M785 298V332"/>
+  <rect class="box" x="610" y="334" width="350" height="44" rx="6"/>
+  <text x="785" y="361" text-anchor="middle">guess = fix n−1 + move</text>
+  <path class="edge" d="M785 378V412"/>
+  <rect class="q" x="610" y="414" width="350" height="62" rx="6"/>
+  <text x="785" y="438" text-anchor="middle">error = actual fix − guess</text>
+  <text class="dim" x="785" y="458" text-anchor="middle">latitude error, then longitude error</text>
+</svg>
+<svg viewBox="0 0 980 120" role="img" aria-label="The guess when the time between fixes changes" style="margin-top:8px;border-top:1px solid var(--line)">
+  <path class="track" d="M60 62H300"/><path class="ext" d="M300 62H540"/>
+  <circle class="fix" cx="60.0" cy="62.0" r="5"/><circle class="fix" cx="140.0" cy="62.0" r="5"/><circle class="fix" cx="220.0" cy="62.0" r="5"/><circle class="fix" cx="300.0" cy="62.0" r="5"/>
+  <circle class="ghost" cx="380.0" cy="62.0" r="5"/><circle class="ring" cx="540.0" cy="62.0" r="6"/><circle class="fix" cx="525.0" cy="62.0" r="4"/>
+  <text class="dim" x="100" y="50" text-anchor="middle">1 s</text><text class="dim" x="180" y="50" text-anchor="middle">1 s</text>
+  <text class="dim" x="260" y="50" text-anchor="middle">1 s</text><text x="420" y="50" text-anchor="middle">3 s without a fix</text>
+  <text x="300" y="88" text-anchor="middle">fix n−1</text>
+  <text x="380" y="88" text-anchor="middle">v6: same move</text>
+  <text x="540" y="88" text-anchor="middle" style="font-weight:600">v7: same speed</text>
+  <text class="dim" x="540" y="105" text-anchor="middle">move × 3 ÷ 1</text>
+  <text class="dim" x="624" y="50">The size of the time step (1 s, 2–3 s, 4–9 s,</text>
+  <text class="dim" x="624" y="68">10 s or more) also picks the set of odds:</text>
+  <text class="dim" x="624" y="86">after a long step the error is larger.</text>
+</svg>
+</div>
+<p class="sub">The two flags are chosen once per flight: the encoder codes the positions four times and keeps the smallest
+result. Everything is computed in whole numbers, so that every decoder finds the same guess.</p>
+
+
+
+<h2>3. What picks the set of odds</h2>
+<p class="sub">Each question keeps one set of odds per context. Version 6 has 8 contexts per column: how big the last
+two errors were. Version 7 multiplies them by what else is already known when the fix is decoded.</p>
+<div class="card">
+  <div class="legend">
+    <span><i style="background:var(--other);border:1px solid var(--ink2)"></i>version 6</span>
+    <span><i style="background:var(--v7-soft);border:1px solid var(--v7)"></i>added by version 7</span>
+  </div>
+<svg viewBox="0 0 980 298" role="img" aria-label="What picks the set of odds of each column, in version 6 and in version 7">
+<text x="0" y="35">Time</text>
+<rect class="six" x="230" y="8" width="170" height="44" rx="6"/>
+<text x="315" y="27" text-anchor="middle">last two errors</text><text class="dim" x="315" y="44" text-anchor="middle">8 sizes</text>
+<text x="414" y="35">= 8 sets</text>
+<text x="0" y="93">Latitude, and longitude</text>
+<rect class="six" x="230" y="66" width="170" height="44" rx="6"/>
+<text x="315" y="85" text-anchor="middle">last two errors</text><text class="dim" x="315" y="102" text-anchor="middle">8 sizes</text>
+<text x="414" y="93" text-anchor="middle">×</text>
+<rect class="new" x="428" y="66" width="200" height="44" rx="6"/>
+<text x="528" y="85" text-anchor="middle">time step</text><text class="dim" x="528" y="102" text-anchor="middle">4 classes</text>
+<text x="642" y="93" text-anchor="middle">×</text>
+<rect class="new" x="656" y="66" width="200" height="44" rx="6"/>
+<text x="756" y="85" text-anchor="middle">altitude: down, level, up</text><text class="dim" x="756" y="102" text-anchor="middle">3 classes</text>
+<text x="870" y="93">= 96 sets each</text>
+<text x="0" y="151">Pressure altitude</text>
+<rect class="six" x="230" y="124" width="170" height="44" rx="6"/>
+<text x="315" y="143" text-anchor="middle">last two errors</text><text class="dim" x="315" y="160" text-anchor="middle">8 sizes</text>
+<text x="414" y="151" text-anchor="middle">×</text>
+<rect class="new" x="428" y="124" width="200" height="44" rx="6"/>
+<text x="528" y="143" text-anchor="middle">its last change</text><text class="dim" x="528" y="160" text-anchor="middle">5 classes</text>
+<text x="642" y="151">= 40 sets</text>
+<text x="0" y="209">GNSS altitude</text>
+<rect class="six" x="230" y="182" width="170" height="44" rx="6"/>
+<text x="315" y="201" text-anchor="middle">last two errors</text><text class="dim" x="315" y="218" text-anchor="middle">8 sizes</text>
+<text x="414" y="209" text-anchor="middle">×</text>
+<rect class="new" x="428" y="182" width="200" height="44" rx="6"/>
+<text x="528" y="201" text-anchor="middle">pressure alt. error, same fix</text><text class="dim" x="528" y="218" text-anchor="middle">4 classes</text>
+<text x="642" y="209" text-anchor="middle">×</text>
+<rect class="new" x="656" y="182" width="200" height="44" rx="6"/>
+<text x="756" y="201" text-anchor="middle">its last change</text><text class="dim" x="756" y="218" text-anchor="middle">5 classes</text>
+<text x="870" y="209">= 160 sets</text>
+<text x="0" y="267">Extension fields, line positions</text>
+<rect class="six" x="230" y="240" width="170" height="44" rx="6"/>
+<text x="315" y="259" text-anchor="middle">last two errors</text><text class="dim" x="315" y="276" text-anchor="middle">8 sizes</text>
+<text x="414" y="267">= 8 sets</text>
+</svg>
+  <table>
+    <tr><th>Added to the context</th><th>Classes</th></tr>
+    <tr><td>Time step</td><td>time since the fix before: 1 s or less, 2–3 s, 4–9 s, 10 s or more</td></tr>
+    <tr><td>Altitude: down, level, up</td><td>sign of the change of altitude between the two fixes before this one. The pressure altitude is used, or the GNSS one when the pressure altitude is 0 on the whole flight</td></tr>
+    <tr><td>Its last change</td><td>change of this altitude between the two fixes before: down 2 m or more, down 1 m, level, up 1 m, up 2 m or more</td></tr>
+    <tr><td>Pressure altitude error</td><td>size of the error of the pressure altitude's guess on this fix: 0, 1, 2–3, 4 m or more</td></tr>
+  </table>
+</div>
+<p class="sub">A glider that climbs is circling in a thermal, and one that sinks is gliding straight: the two do not
+have the same position errors. An altitude that is moving is harder to guess than one that is level.</p>
+
+<h2>4. Where the odds start, and how fast they move</h2>
+<p class="sub">In version 6 every flight starts with all odds at 50%, and each answer moves them 1/32 of the way.
+In version 7 they start from the table, and an odds value that has seen <i>n</i> answers moves 1/(<i>n</i> + 2) of the
+way, until that is 1/32. A value read from the table counts as 6 answers seen; one that the table leaves out starts
+at 50% with none.</p>
+<div class="card">
+  <div class="legend">
+    <span><i style="background:var(--ink2);height:3px;border-radius:0;vertical-align:4px"></i>version 6</span>
+    <span><i style="background:var(--v7);height:3px;border-radius:0;vertical-align:4px"></i>version 7</span>
+    <span><i style="background:repeating-linear-gradient(90deg,var(--v7) 0 5px,transparent 5px 9px);height:3px;border-radius:0;vertical-align:4px"></i>fast steps, without the table</span>
+  </div>
+  <div id="odds"></div>
+  <p class="tip" id="tip"></p>
+</div>
+<p class="sub">An illustration, computed with the rules of the two versions: one question whose answer is “no” nine
+times out of ten (every tenth answer is “yes”), with a table value of 86%. The bits are what the first 150 answers
+cost above the best possible, 70.3 bits. Version 6 pays for the time it takes to leave 50%; a flight has several
+thousand odds values, and most of them see few answers.</p>
+
+<h2>5. The table</h2>
+<p class="sub">The table is <code>experiments/prefill_v7.bin</code>: 33,152 bytes, one per odds value, the probability of
+“no” in 1/256 (the coder uses 8 times the byte, kept between 32 and 2016 out of 2048). It is the frequency of each
+answer over 20,000 flights of the corpus. It is part of the format: an encoder and a decoder must use the same bytes.</p>
+<div class="card">
+<svg viewBox="0 0 980 96" role="img" aria-label="The seven blocks of the table file">
+<rect class="new" x="1.0" y="4" width="95.4" height="40" rx="5"/>
+<text x="48.7" y="29" text-anchor="middle">time</text>
+<text class="dim" x="48.7" y="62" text-anchor="middle">8 sets</text>
+<text class="dim" x="48.7" y="80" text-anchor="middle">3,296 bytes</text>
+<rect class="new" x="98.4" y="4" width="168.3" height="40" rx="5"/>
+<text x="182.6" y="29" text-anchor="middle">latitude</text>
+<text class="dim" x="182.6" y="62" text-anchor="middle">96 sets</text>
+<text class="dim" x="182.6" y="80" text-anchor="middle">5,760 bytes</text>
+<rect class="new" x="268.7" y="4" width="168.3" height="40" rx="5"/>
+<text x="352.8" y="29" text-anchor="middle">longitude</text>
+<text class="dim" x="352.8" y="62" text-anchor="middle">96 sets</text>
+<text class="dim" x="352.8" y="80" text-anchor="middle">5,760 bytes</text>
+<rect class="new" x="439.0" y="4" width="121.9" height="40" rx="5"/>
+<text x="499.9" y="29" text-anchor="middle">pressure alt.</text>
+<text class="dim" x="499.9" y="62" text-anchor="middle">40 sets</text>
+<text class="dim" x="499.9" y="80" text-anchor="middle">4,192 bytes</text>
+<rect class="new" x="562.9" y="4" width="221.2" height="40" rx="5"/>
+<text x="673.5" y="29" text-anchor="middle">GNSS alt.</text>
+<text class="dim" x="673.5" y="62" text-anchor="middle">160 sets</text>
+<text class="dim" x="673.5" y="80" text-anchor="middle">7,552 bytes</text>
+<rect class="new" x="786.1" y="4" width="95.4" height="40" rx="5"/>
+<text x="833.9" y="29" text-anchor="middle">extensions</text>
+<text class="dim" x="833.9" y="62" text-anchor="middle">8 sets</text>
+<text class="dim" x="833.9" y="80" text-anchor="middle">3,296 bytes</text>
+<rect class="new" x="883.6" y="4" width="95.4" height="40" rx="5"/>
+<text x="931.3" y="29" text-anchor="middle">positions</text>
+<text class="dim" x="931.3" y="62" text-anchor="middle">8 sets</text>
+<text class="dim" x="931.3" y="80" text-anchor="middle">3,296 bytes</text>
+</svg>
+  <table>
+    <tr><th>Inside a block of <i>n</i> sets, in this order</th><th class="n">Bytes</th></tr>
+    <tr><td>“Was the guess exact?”, one per set</td><td class="n"><i>n</i></td></tr>
+    <tr><td>“Is the error negative?”, per set and per sign of the last error (negative, zero, positive)</td><td class="n">3 <i>n</i></td></tr>
+    <tr><td>“More than <i>k</i> binary digits?”, per set, for <i>k</i> = 1 to 24</td><td class="n">24 <i>n</i></td></tr>
+    <tr><td>Digits: for each digit count 0 to 23, a tree of 128 values (node 1 is the root, node 2<i>i</i> + bit follows node <i>i</i>)</td><td class="n">3,072</td></tr>
+  </table>
+</div>
+<p class="sub">The set number is built from left to right as in part 3: (errors × 4 + time step) × 3 + direction for
+the position, errors × 5 + change for the pressure altitude, (errors × 4 + pressure error) × 5 + change for the GNSS
+altitude. Errors of 2<sup>24</sup> and more use odds that are not in the table.
+<code>cargo run --release --features research --bin prefill_alt</code> writes the table again.</p>
+
+<h2>6. Version 6 against version 7</h2>
+<div class="card">
+  <table>
+    <tr><th></th><th class="n">Version 6</th><th class="n">Version 7</th><th class="n">Change</th></tr>
+    <tr><td>184,287 flights, 64.1 GB of IGC</td><td class="n">2,648,490,374 bytes</td><td class="n">2,537,589,542 bytes</td><td class="n">−4.19%</td></tr>
+    <tr><td>Times smaller than the IGC files</td><td class="n">24.21</td><td class="n">25.27</td><td class="n"></td></tr>
+    <tr><td>Flights that get smaller</td><td class="n"></td><td class="n">184,280 of 184,287</td><td class="n">6 the same, 1 larger (+0.31%)</td></tr>
+    <tr><td>Encoding, MB of IGC per second, one thread</td><td class="n">135</td><td class="n">58</td><td class="n">2.3 times slower</td></tr>
+    <tr><td>Decoding, MB of IGC per second, one thread</td><td class="n">170</td><td class="n">127</td><td class="n">25% slower</td></tr>
+    <tr><td>Command line tool</td><td class="n">765 kB</td><td class="n">818 kB</td><td class="n">+53 kB</td></tr>
+  </table>
+</div>
+<p class="sub">Every file decodes back to the same bytes. On the 164,287 flights that the table was not learned on the
+gain is the same, 4.19%. Encoding is slower because the position is coded five times (four trials, then the one
+kept). Speeds are from 400 flights of 2023. <code>cargo run --release --features research --bin corpus_v7</code> repeats
+the comparison.</p>
+</main>
+<script>
+(() => {
+const N = 150, ONE = 2048;
+const answers = Array.from({ length: N }, (_, i) => i % 10 === 9);   // true = "yes"
+function run(p, seen, fast) {
+  const line = [p]; let lost = 0;
+  for (const b of answers) {
+    lost += -Math.log2((b ? ONE - p : p) / ONE);
+    if (!fast || seen >= 30) p = b ? p - (p >> 5) : p + ((ONE - p) >> 5);
+    else { const r = seen + 2; p = Math.min(2017, Math.max(31, b ? p - Math.floor(p / r) : p + Math.floor((ONE - p) / r))); seen++; }
+    line.push(p);
+  }
+  return { line, lost };
+}
+const ideal = N * -(0.9 * Math.log2(0.9) + 0.1 * Math.log2(0.1));
+const series = [
+  { name: "version 6", cls: "line6", ...run(1024, 0, false) },
+  { name: "fast steps, without the table", cls: "line7b", ...run(1024, 0, true) },
+  { name: "version 7", cls: "line7", ...run(1761, 6, true) },
+];
+const W = 940, H = 300, L = 46, R = 250, T = 12, Bm = 34;
+const X = i => L + (W - L - R) * i / N, Y = p => T + (H - T - Bm) * (1 - (p / ONE - 0.4) / 0.6);
+let svg = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Probability of the answer no, as estimated after each answer">`;
+for (const v of [0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1]) {
+  svg += `<path class="grid" d="M${L} ${Y(v * ONE)}H${W - R}"/><text class="dim" x="${L - 6}" y="${Y(v * ONE) + 4}" text-anchor="end">${v * 100}%</text>`;
+}
+for (const i of [0, 25, 50, 75, 100, 125, 150]) svg += `<text class="dim" x="${X(i)}" y="${H - 14}" text-anchor="middle">${i}</text>`;
+svg += `<text class="dim" x="${(L + W - R) / 2}" y="${H}" text-anchor="middle">answers seen</text>`;
+svg += `<path class="truth" d="M${L} ${Y(0.9 * ONE)}H${W - R}"/>`;
+for (const s of series) svg += `<path class="${s.cls}" d="${s.line.map((p, i) => (i ? "L" : "M") + X(i).toFixed(1) + " " + Y(p).toFixed(1)).join("")}"/>`;
+svg += `<text x="${W - R + 10}" y="${Y(0.9 * ONE) + 4}" class="dim">true odds of “no”: 90%</text>`;
+series.forEach((s, k) => {
+  const y = 120 + k * 44;
+  svg += `<path class="${s.cls}" d="M${W - R + 10} ${y - 4}h26"/><text x="${W - R + 44}" y="${y}">${s.name}</text>`;
+  svg += `<text class="dim" x="${W - R + 44}" y="${y + 17}">${(s.lost - ideal).toFixed(1)} bits lost on 150 answers</text>`;
+});
+svg += `<path class="cross" id="cross" d="" /><rect id="hit" x="${L}" y="${T}" width="${W - L - R}" height="${H - T - Bm}" fill="transparent"/></svg>`;
+const box = document.getElementById("odds"); box.innerHTML = svg;
+const tip = document.getElementById("tip"), cross = document.getElementById("cross"), hit = document.getElementById("hit");
+hit.addEventListener("pointermove", e => {
+  const r = hit.getBoundingClientRect(), i = Math.max(0, Math.min(N, Math.round(N * (e.clientX - r.left) / r.width)));
+  cross.setAttribute("d", `M${X(i)} ${T}V${H - Bm}`);
+  tip.textContent = `After ${i} answers: ` + series.map(s => `${s.name} ${(100 * s.line[i] / ONE).toFixed(0)}%`).join(", ");
+});
+hit.addEventListener("pointerleave", () => { cross.setAttribute("d", ""); tip.textContent = ""; });
+})();
+</script>
+</body>
+</html>

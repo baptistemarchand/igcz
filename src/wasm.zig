@@ -32,6 +32,11 @@ export fn encode(ptr: [*]const u8, len: usize) bool {
     return finish(igcz.encode(gpa, ptr[0..len]));
 }
 
+/// Research format: smaller files that `decode` also reads.
+export fn encodeV7(ptr: [*]const u8, len: usize) bool {
+    return finish(igcz.encodeV7(gpa, ptr[0..len]));
+}
+
 export fn decode(ptr: [*]const u8, len: usize) bool {
     return finish(igcz.decode(gpa, ptr[0..len]));
 }

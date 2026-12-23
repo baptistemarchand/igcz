@@ -4,13 +4,12 @@ import ctypes
 import sys
 from pathlib import Path
 
-__all__ = ["FORMAT_VERSION", "IgczError", "decode", "encode"]
+__all__ = ["FORMAT_VERSION", "IgczError", "decode", "encode", "encode_v7"]
 
 _MESSAGES = {
     "NotIgcz": "not an IGCZ file",
     "UnsupportedVersion": "IGCZ file from another format version",
     "Corrupt": "truncated or damaged IGCZ file",
-    "MidnightRollover": "clock jumps back past midnight: not supported",
     "NumberTooLarge": "a value is too large to encode",
     "OutOfMemory": "out of memory",
 }
@@ -33,7 +32,7 @@ class IgczError(ValueError):
 def _load():
     name = {"win32": "igcz.dll", "darwin": "libigcz.dylib"}.get(sys.platform, "libigcz.so")
     lib = ctypes.CDLL(str(Path(__file__).parent / name))
-    for fn in (lib.igcz_encode, lib.igcz_decode):
+    for fn in (lib.igcz_encode, lib.igcz_encode_v7, lib.igcz_decode):
         fn.argtypes = [
             ctypes.c_char_p,
             ctypes.c_size_t,
@@ -70,6 +69,11 @@ def _run(fn, data):
 def encode(igc: "bytes | bytearray | memoryview") -> bytes:
     """Encode the bytes of an IGC file to IGCZ. Decoding gives back the exact same bytes."""
     return _run(_lib.igcz_encode, igc)
+
+
+def encode_v7(igc: "bytes | bytearray | memoryview") -> bytes:
+    """Research format (version 7): like `encode`, with a smaller file that `decode` also reads."""
+    return _run(_lib.igcz_encode_v7, igc)
 
 
 def decode(igcz: "bytes | bytearray | memoryview") -> bytes:

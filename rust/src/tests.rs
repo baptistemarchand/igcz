@@ -8,6 +8,9 @@ fn expect_round_trip(igc: impl AsRef<[u8]>) {
     let decoded = decode(&encoded).unwrap();
     assert_eq!(String::from_utf8_lossy(&decoded), String::from_utf8_lossy(igc));
     assert_eq!(decoded, igc);
+    let encoded = encode_v7(igc).unwrap();
+    assert_eq!(encoded[MAGIC.len()], VERSION_7);
+    assert_eq!(decode(&encoded).unwrap(), igc);
 }
 
 fn with_header(lines: &str) -> String {
@@ -170,9 +173,8 @@ fn small_step_back_in_time_is_kept() {
 }
 
 #[test]
-fn midnight_rollover_is_refused() {
-    let igc = "B2359594549164N00614910EA0117001308\nB0000004549168N00614909EA0116801306\n";
-    assert_eq!(encode(igc.as_bytes()), Err(EncodeError::MidnightRollover));
+fn midnight_rollover_is_kept() {
+    expect_round_trip("B2359594549164N00614910EA0117001308\nB0000004549168N00614909EA0116801306\n");
 }
 
 #[test]
@@ -187,6 +189,7 @@ fn negative_altitudes() {
 fn not_an_igcz_file() {
     assert_eq!(decode(b"B115920"), Err(DecodeError::NotIgcz));
     assert_eq!(decode(b"IGCZ\x05"), Err(DecodeError::UnsupportedVersion));
+    assert_eq!(decode(b"IGCZ\x08"), Err(DecodeError::UnsupportedVersion));
 }
 
 #[test]
@@ -206,8 +209,8 @@ fn damaged_files_are_errors_not_crashes() {
              \nB1159214549168N00614909EA0116801306025\r\n",
         ),
     ];
-    for igc in flights {
-        let encoded = encode(igc.as_bytes()).unwrap();
+    let both = flights.iter().flat_map(|igc| [encode(igc.as_bytes()).unwrap(), encode_v7(igc.as_bytes()).unwrap()]);
+    for encoded in both {
         // Every truncation and every single-byte change must decode or fail cleanly.
         for n in MAGIC.len() + 1..encoded.len() {
             let _ = decode_with_limit(&encoded[..n], 1 << 24);
@@ -266,4 +269,130 @@ fn i_record() {
     assert_eq!(i_record_widths(&[b"I023638TAS4041SIU"]), None); // a gap between the fields
     assert_eq!(i_record_widths(&[b"I023638TAS"]), None); // fewer fields than declared
     assert_eq!(i_record_widths(&[b"IXX3638TAS"]), None);
+}
+
+/// A glider circling in a thermal, then gliding straight, one fix per second.
+fn circling_flight() -> String {
+    let mut igc = String::from("AXSR\nHFDTE130621\n");
+    for i in 0..1200u32 {
+        let t = f64::from(i);
+        let (north, east) = if i < 900 {
+            let a = t * std::f64::consts::TAU / 24.0;
+            (40.0 * a.sin(), 40.0 * a.cos() + t * 0.8)
+        } else {
+            (t - 900.0, 720.0 + (t - 900.0) * 6.0)
+        };
+        let lat = 45 * 60_000 + 49_164 + north.round() as i64;
+        let lng = 6 * 60_000 + 14_910 + (east / 0.7).round() as i64;
+        let alt = 1200 + i / 2 + (i * 7 % 3);
+        igc += &format!(
+            "B{:02}{:02}{:02}{:02}{:05}N{:03}{:05}EA{:05}{:05}\n",
+            11 + i / 3600,
+            i / 60 % 60,
+            i % 60,
+            lat / 60_000,
+            lat % 60_000,
+            lng / 60_000,
+            lng % 60_000,
+            alt,
+            alt + 48 + (i * 5 % 2)
+        );
+    }
+    igc
+}
+
+#[test]
+fn version_7_round_trips_and_is_smaller_on_a_circling_flight() {
+    let igc = circling_flight();
+    expect_round_trip(&igc);
+    let (v6, v7) = (encode(igc.as_bytes()).unwrap(), encode_v7(igc.as_bytes()).unwrap());
+    assert!(v7.len() * 100 < v6.len() * 95, "v6 {} bytes, v7 {} bytes", v6.len(), v7.len());
+}
+
+#[test]
+fn version_7_starts_from_learned_odds() {
+    // A minute of flight: too short to learn much, so the starting odds decide.
+    let igc: String = circling_flight().lines().take(62).map(|l| format!("{l}\n")).collect();
+    expect_round_trip(&igc);
+    let coded = |packed: Vec<u8>| packed.len() - encode(b"AXSR\nHFDTE130621\n").unwrap().len();
+    let (v6, v7) = (coded(encode(igc.as_bytes()).unwrap()), coded(encode_v7(igc.as_bytes()).unwrap()));
+    assert!(v7 * 100 < v6 * 90, "v6 {v6} bytes, v7 {v7} bytes for the fixes");
+}
+
+/// Whole numbers only, so that every implementation builds the same flight.
+fn shared_flight() -> String {
+    let mut igc = String::from("AXSR\nHFDTE130621\n");
+    let mut t = 11 * 3600;
+    for i in 0..400i64 {
+        t += 1 + i % 3;
+        let lat = 45 * 60_000 + 49_164 + i * 3 + (i * 7919) % 23;
+        let lng = 6 * 60_000 + 14_910 + i * 2 + (i * 104_729) % 31;
+        let alt = 1200 + (i / 50 % 3 - 1) * (i % 50) + (i * 31) % 3;
+        igc += &format!(
+            "B{:02}{:02}{:02}{:02}{:05}N{:03}{:05}EA{:05}{:05}\n",
+            t / 3600,
+            t / 60 % 60,
+            t % 60,
+            lat / 60_000,
+            lat % 60_000,
+            lng / 60_000,
+            lng % 60_000,
+            alt,
+            alt + 48 + (i * 5 % 2)
+        );
+    }
+    igc
+}
+
+#[test]
+fn same_bytes_in_every_implementation() {
+    // The end of the coded part depends on every answer before it. The Zig and Python tests
+    // expect the same bytes for the same flight.
+    let igc = shared_flight();
+    let v7 = encode_v7(igc.as_bytes()).unwrap();
+    assert_eq!(v7[v7.len() - 12..], [0xea, 0x68, 0x6c, 0x62, 0x15, 0x80, 0x2b, 0x38, 0xcf, 0x60, 0x80, 0x00]);
+    let v6 = encode(igc.as_bytes()).unwrap();
+    assert_eq!(v6[v6.len() - 12..], [0x21, 0x4b, 0x05, 0x25, 0xfa, 0x00, 0xd4, 0x74, 0xa7, 0x80, 0x00, 0x00]);
+}
+
+#[test]
+fn version_7_changes_only_the_coded_part() {
+    let igc = with_header("\nB1159204549164N00614910EA011700130802507\nB1159214549168N00614909EA011680130602607\n");
+    let (v6, v7) = (encode(igc.as_bytes()).unwrap(), encode_v7(igc.as_bytes()).unwrap());
+    let same = v6.iter().zip(&v7).skip(MAGIC.len() + 1).take_while(|(a, b)| a == b).count();
+    assert!(same > 20, "only {same} bytes in common after the version");
+    // A version 7 file read as version 6 gives other bytes or an error, never the flight.
+    let mut relabelled = v7.clone();
+    relabelled[MAGIC.len()] = VERSION;
+    assert_ne!(decode(&relabelled).ok().as_deref(), Some(igc.as_bytes()));
+}
+
+#[test]
+fn version_7_with_uneven_time_steps() {
+    // Fixes every 1 to 4 s, one step back in time, one long gap.
+    let mut igc = String::from("AXSR\nHFDTE130621\n");
+    let mut t = 11 * 3600;
+    for i in 0..600i64 {
+        t += match i {
+            200 => -2,
+            400 => 900,
+            _ => 1 + i % 4,
+        };
+        let (lat, lng) = (45 * 60_000 + 49_164 + (t - 11 * 3600) * 3, 6 * 60_000 + 14_910 + (t - 11 * 3600) * 4);
+        igc += &format!(
+            "B{:02}{:02}{:02}{:02}{:05}N{:03}{:05}EA{:05}{:05}\n",
+            t / 3600,
+            t / 60 % 60,
+            t % 60,
+            lat / 60_000,
+            lat % 60_000,
+            lng / 60_000,
+            lng % 60_000,
+            1200 + i,
+            1250 + i
+        );
+    }
+    expect_round_trip(&igc);
+    let (v6, v7) = (encode(igc.as_bytes()).unwrap(), encode_v7(igc.as_bytes()).unwrap());
+    assert!(v7.len() * 100 < v6.len() * 80, "v6 {} bytes, v7 {} bytes", v6.len(), v7.len());
 }

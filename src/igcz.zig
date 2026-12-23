@@ -24,6 +24,23 @@
 //!     mode 1: tail length of each fix
 //!     position of each other line (index of the fix it comes before)
 //!
+//! Version 7 is research, written by `encodeV7`. The first part is the same. In the coded part
+//! the questions are the same, but every column starts from odds learned on other flights
+//! (`arith.Table`) and its odds move faster on their first answers. The five fix columns become:
+//!
+//!     time                     guess as in version 6
+//!     pressure_alt             guess as in version 6; the context also has the last change of
+//!                              the column (down 2+, down 1, level, up 1, up 2+)
+//!     gnss_alt                 the same, and the context also has the size of the pressure_alt
+//!                              error on the same fix
+//!     track guess              two plain bits: 1 = half of the last turn, 2 = same speed
+//!     lat and lng together     fix by fix; guess "same move as last time", turned by half of
+//!                              the last turn (arith.turnGuess) and scaled by the change of
+//!                              time step, as the two bits say; the context also has the size
+//!                              of the time step and the direction of the last change of the
+//!                              altitude (the pressure one, or the GNSS one when the pressure
+//!                              one is always 0)
+//!
 //! "Other lines" are every line that is not a regular B-line (headers, events, signature,
 //! malformed B-lines), kept as raw text with the index of the fix they come before.
 
@@ -39,6 +56,8 @@ pub const Fix = bline.Fix;
 
 pub const magic = "IGCZ";
 pub const version = 6;
+/// Research: version 6 with other odds and guesses in the coded part (see `encodeV7`).
+pub const version_7 = 7;
 
 /// Wider fields stay text: their values could overflow the coder.
 const max_number_width = 12;
@@ -47,8 +66,6 @@ const field_text = 1;
 
 pub const EncodeError = error{
     OutOfMemory,
-    /// The clock jumps back by more than 12 hours: the format refuses those flights.
-    MidnightRollover,
     /// A value too large for the coder (cannot come from a B-line in practice).
     NumberTooLarge,
 };
@@ -65,6 +82,25 @@ pub const DecodeError = error{
 
 /// Encodes the bytes of an .igc file. The caller owns the result.
 pub fn encode(gpa: Allocator, igc: []const u8) EncodeError![]u8 {
+    return encodeAs(gpa, igc, version);
+}
+
+/// Research: like `encode`, with a smaller file (see the top of this file).
+pub fn encodeV7(gpa: Allocator, igc: []const u8) EncodeError![]u8 {
+    return encodeAs(gpa, igc, version_7);
+}
+
+/// Version 7: the altitude whose changes the track looks at. Loggers without a pressure sensor
+/// write 0 everywhere; the GNSS altitude then takes its place.
+fn movingAltitude(pressure_alt: []const i64, gnss_alt: []const i64) []const i64 {
+    return if (std.mem.allEqual(i64, pressure_alt, 0)) gnss_alt else pressure_alt;
+}
+
+fn trackGuess(mode: u64) arith.TrackGuess {
+    return .{ .turn = mode & 1 != 0, .speed = mode & 2 != 0 };
+}
+
+fn encodeAs(gpa: Allocator, igc: []const u8, format: u8) EncodeError![]u8 {
     var arena_state: std.heap.ArenaAllocator = .init(gpa);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
@@ -80,14 +116,13 @@ pub fn encode(gpa: Allocator, igc: []const u8) EncodeError![]u8 {
             try positions.append(arena, @intCast(fixes.items.len));
             continue;
         };
-        if (fixes.items.len > 0 and isMidnightRollover(fixes.items[fixes.items.len - 1].time, fix.time))
-            return error.MidnightRollover;
         try fixes.append(arena, fix);
     }
 
     var out: Out = .{ .gpa = gpa };
     errdefer out.list.deinit(gpa);
-    try out.list.appendSlice(gpa, magic ++ [_]u8{version});
+    try out.list.appendSlice(gpa, magic);
+    try out.list.append(gpa, format);
     try out.num(@intFromBool(crlf));
 
     try out.num(@intCast(others.items.len));
@@ -103,13 +138,38 @@ pub fn encode(gpa: Allocator, igc: []const u8) EncodeError![]u8 {
     const tail_columns = try writeTail(arena, &out, fixes.items, others.items);
 
     var enc: arith.Encoder = .init(arena);
-    inline for (.{ "time", "lat", "lng", "pressure_alt", "gnss_alt" }) |name| {
-        const column = try arena.alloc(i64, fixes.items.len);
-        for (column, fixes.items) |*v, f| v.* = @field(f, name);
-        try arith.writeColumn(&enc, column, true);
+    var columns: [5][]i64 = undefined;
+    inline for (.{ "time", "lat", "lng", "pressure_alt", "gnss_alt" }, &columns) |name, *column| {
+        column.* = try arena.alloc(i64, fixes.items.len);
+        for (column.*, fixes.items) |*v, f| v.* = @field(f, name);
     }
-    for (tail_columns) |column| try arith.writeColumn(&enc, column, false);
-    try arith.writeColumn(&enc, positions.items, false);
+    const v7 = format == version_7;
+    if (v7) {
+        const time, const lat, const lng, const pressure_alt, const gnss_alt = columns;
+        try arith.writePlain(&enc, time, true, .time);
+        try arith.writeAltitude(&enc, pressure_alt, null);
+        try arith.writeAltitude(&enc, gnss_alt, pressure_alt);
+        const alt = movingAltitude(pressure_alt, gnss_alt);
+        // No guess wins on every track (the turn loses on coarse positions, for one): try the
+        // four, and say which in two bits.
+        var best: u64 = 0;
+        var best_len: usize = std.math.maxInt(usize);
+        for (0..4) |mode| {
+            var trial: arith.Encoder = .init(arena);
+            try arith.writeTrack(&trial, time, lat, lng, alt, trackGuess(mode));
+            const len = (try trial.finish()).len;
+            if (len < best_len) {
+                best_len = len;
+                best = mode;
+            }
+        }
+        try enc.direct(best, 2);
+        try arith.writeTrack(&enc, time, lat, lng, alt, trackGuess(best));
+    } else {
+        for (columns) |column| try arith.writeColumn(&enc, column, true);
+    }
+    for (tail_columns) |column| try arith.writePlain(&enc, column, false, if (v7) .tail else null);
+    try arith.writePlain(&enc, positions.items, false, if (v7) .positions else null);
     try out.list.appendSlice(gpa, try enc.finish());
 
     return out.list.toOwnedSlice(gpa);
@@ -118,7 +178,9 @@ pub fn encode(gpa: Allocator, igc: []const u8) EncodeError![]u8 {
 /// Rebuilds the exact bytes of the original .igc file. The caller owns the result.
 pub fn decode(gpa: Allocator, data: []const u8) DecodeError![]u8 {
     if (data.len < magic.len + 1 or !std.mem.startsWith(u8, data, magic)) return error.NotIgcz;
-    if (data[magic.len] != version) return error.UnsupportedVersion;
+    const format = data[magic.len];
+    if (format != version and format != version_7) return error.UnsupportedVersion;
+    const v7 = format == version_7;
 
     var arena_state: std.heap.ArenaAllocator = .init(gpa);
     defer arena_state.deinit();
@@ -145,9 +207,17 @@ pub fn decode(gpa: Allocator, data: []const u8) DecodeError![]u8 {
 
     var dec: arith.Decoder = .init(data, r.pos);
     var columns: [5][]i64 = undefined;
-    for (&columns) |*column| column.* = try arith.readColumn(arena, &dec, count, true);
-    const tails = try decodeTails(arena, &dec, count, fields, raw_text);
-    const positions = try arith.readColumn(arena, &dec, other_count, false);
+    if (v7) {
+        columns[0] = try arith.readPlain(arena, &dec, count, true, .time);
+        columns[3] = try arith.readAltitude(arena, &dec, count, null);
+        columns[4] = try arith.readAltitude(arena, &dec, count, columns[3]);
+        const how = trackGuess(dec.direct(2));
+        columns[1], columns[2] = try arith.readTrack(arena, &dec, columns[0], movingAltitude(columns[3], columns[4]), how);
+    } else {
+        for (&columns) |*column| column.* = try arith.readColumn(arena, &dec, count, true);
+    }
+    const tails = try decodeTails(arena, &dec, count, fields, raw_text, if (v7) .tail else null);
+    const positions = try arith.readPlain(arena, &dec, other_count, false, if (v7) .positions else null);
 
     var out: std.Io.Writer.Allocating = try .initCapacity(gpa, count * 45 + 1024);
     defer out.deinit();
@@ -173,11 +243,6 @@ pub fn decode(gpa: Allocator, data: []const u8) DecodeError![]u8 {
     }
     if (k != other_count) return error.Corrupt; // a position out of order or out of range
     return out.toOwnedSlice() catch error.OutOfMemory;
-}
-
-pub fn isMidnightRollover(previous_time: i64, time: i64) bool {
-    // Loggers sometimes step back a few seconds; only a jump back of half a day is midnight.
-    return time < previous_time - 12 * 3600;
 }
 
 /// The bytes part being written.
@@ -301,11 +366,11 @@ fn readTail(arena: Allocator, r: *varint.Reader) DecodeError!struct { ?[]const F
     return .{ fields, raw };
 }
 
-fn decodeTails(arena: Allocator, dec: *arith.Decoder, count: usize, fields: ?[]const Field, raw: []const u8) DecodeError![]const []const u8 {
+fn decodeTails(arena: Allocator, dec: *arith.Decoder, count: usize, fields: ?[]const Field, raw: []const u8, table: ?arith.Table) DecodeError![]const []const u8 {
     const tails = try arena.alloc([]const u8, count);
     const layout = fields orelse {
         var offset: usize = 0;
-        for (tails, try arith.readColumn(arena, dec, count, false)) |*tail, n| {
+        for (tails, try arith.readPlain(arena, dec, count, false, table)) |*tail, n| {
             const len = std.math.cast(usize, n) orelse return error.Corrupt;
             if (len > raw.len - offset) return error.Corrupt;
             tail.* = raw[offset..][0..len];
@@ -315,7 +380,7 @@ fn decodeTails(arena: Allocator, dec: *arith.Decoder, count: usize, fields: ?[]c
     };
 
     // Each tail is its first `present` fields: give every fix its slot in one buffer, then fill field by field.
-    const present = try arith.readColumn(arena, dec, count, false);
+    const present = try arith.readPlain(arena, dec, count, false, table);
     const ends = try arena.alloc(usize, layout.len + 1); // where each field ends inside a tail
     ends[0] = 0;
     for (layout, 0..) |f, i| ends[i + 1] = std.math.add(usize, ends[i], f.width) catch return error.Corrupt;
@@ -333,7 +398,7 @@ fn decodeTails(arena: Allocator, dec: *arith.Decoder, count: usize, fields: ?[]c
         var owners: std.ArrayList(usize) = .empty;
         for (present, 0..) |n, i| if (n > index) try owners.append(arena, i);
         if (f.kind == field_number) {
-            const numbers = try arith.readColumn(arena, dec, owners.items.len, false);
+            const numbers = try arith.readPlain(arena, dec, owners.items.len, false, table);
             for (owners.items, numbers) |i, v| {
                 var w: std.Io.Writer = .fixed(buf[starts[i] + ends[index] ..][0..f.width]);
                 bline.writePadded(&w, v, f.width) catch return error.Corrupt;
@@ -468,6 +533,97 @@ fn expectRoundTrip(igc: []const u8) !void {
     const decoded = try decode(gpa, encoded);
     defer gpa.free(decoded);
     try testing.expectEqualStrings(igc, decoded);
+
+    const encoded7 = try encodeV7(gpa, igc);
+    defer gpa.free(encoded7);
+    try testing.expectEqual(version_7, encoded7[magic.len]);
+    const decoded7 = try decode(gpa, encoded7);
+    defer gpa.free(decoded7);
+    try testing.expectEqualStrings(igc, decoded7);
+}
+
+fn encodedLenV7(igc: []const u8) !usize {
+    const encoded = try encodeV7(testing.allocator, igc);
+    defer testing.allocator.free(encoded);
+    return encoded.len;
+}
+
+/// Circles drifting east while climbing, then a straight glide.
+fn circlingFlight(gpa: Allocator, fixes: usize) ![]u8 {
+    var out: std.Io.Writer.Allocating = .init(gpa);
+    errdefer out.deinit();
+    const w = &out.writer;
+    try w.writeAll("AXSR\nHFDTE130621\n");
+    for (0..fixes) |i| {
+        const t: f64 = @floatFromInt(i);
+        var north: f64 = t - 900;
+        var east: f64 = 720 + (t - 900) * 6;
+        if (i < 900) {
+            const a = t * std.math.tau / 24.0;
+            north = 40 * @sin(a);
+            east = 40 * @cos(a) + t * 0.8;
+        }
+        const lat: u64 = @intCast(45 * 60_000 + 49_164 + @as(i64, @intFromFloat(@round(north))));
+        const lng: u64 = @intCast(6 * 60_000 + 14_910 + @as(i64, @intFromFloat(@round(east / 0.7))));
+        const alt = 1200 + i / 2 + (i * 7 % 3);
+        try w.print("B{d:0>2}{d:0>2}{d:0>2}{d:0>2}{d:0>5}N{d:0>3}{d:0>5}EA{d:0>5}{d:0>5}\n", .{
+            11 + i / 3600, i / 60 % 60,  i % 60,
+            lat / 60_000,  lat % 60_000, lng / 60_000,
+            lng % 60_000,  alt,          alt + 48 + (i * 5 % 2),
+        });
+    }
+    return out.toOwnedSlice();
+}
+
+/// Whole numbers only, so that every implementation builds the same flight.
+fn sharedFlight(gpa: Allocator) ![]u8 {
+    var out: std.Io.Writer.Allocating = .init(gpa);
+    errdefer out.deinit();
+    const w = &out.writer;
+    try w.writeAll("AXSR\nHFDTE130621\n");
+    var t: u64 = 11 * 3600;
+    for (0..400) |i| {
+        t += 1 + i % 3;
+        const lat = 45 * 60_000 + 49_164 + i * 3 + (i * 7919) % 23;
+        const lng = 6 * 60_000 + 14_910 + i * 2 + (i * 104_729) % 31;
+        const alt = 1200 + (i / 50 % 3) * (i % 50) - (i % 50) + (i * 31) % 3;
+        try w.print("B{d:0>2}{d:0>2}{d:0>2}{d:0>2}{d:0>5}N{d:0>3}{d:0>5}EA{d:0>5}{d:0>5}\n", .{
+            t / 3600,     t / 60 % 60,  t % 60,
+            lat / 60_000, lat % 60_000, lng / 60_000,
+            lng % 60_000, alt,          alt + 48 + (i * 5 % 2),
+        });
+    }
+    return out.toOwnedSlice();
+}
+
+test "same bytes in every implementation" {
+    // The end of the coded part depends on every answer before it. The Rust and Python tests
+    // expect the same bytes for the same flight.
+    const gpa = testing.allocator;
+    const igc = try sharedFlight(gpa);
+    defer gpa.free(igc);
+    const v7 = try encodeV7(gpa, igc);
+    defer gpa.free(v7);
+    try testing.expectEqualSlices(u8, &.{ 0xea, 0x68, 0x6c, 0x62, 0x15, 0x80, 0x2b, 0x38, 0xcf, 0x60, 0x80, 0x00 }, v7[v7.len - 12 ..]);
+    const v6 = try encode(gpa, igc);
+    defer gpa.free(v6);
+    try testing.expectEqualSlices(u8, &.{ 0x21, 0x4b, 0x05, 0x25, 0xfa, 0x00, 0xd4, 0x74, 0xa7, 0x80, 0x00, 0x00 }, v6[v6.len - 12 ..]);
+}
+
+test "version 7 is smaller on a circling flight" {
+    const igc = try circlingFlight(testing.allocator, 1200);
+    defer testing.allocator.free(igc);
+    try expectRoundTrip(igc);
+    try testing.expect(try encodedLenV7(igc) * 100 < try encodedLen(igc) * 95);
+}
+
+test "version 7 starts from learned odds" {
+    // A minute of flight: too short to learn much, so the starting odds decide.
+    const igc = try circlingFlight(testing.allocator, 60);
+    defer testing.allocator.free(igc);
+    try expectRoundTrip(igc);
+    const head = try encodedLen("AXSR\nHFDTE130621\n");
+    try testing.expect((try encodedLenV7(igc) - head) * 100 < (try encodedLen(igc) - head) * 90);
 }
 
 fn encodedLen(igc: []const u8) !usize {
@@ -588,9 +744,9 @@ test "small step back in time is kept" {
         "\nB1159084549168N00614909EA011680130602607\n");
 }
 
-test "midnight rollover is refused" {
-    try testing.expectError(error.MidnightRollover, encode(testing.allocator, "B2359594549164N00614910EA0117001308\n" ++
-        "B0000004549168N00614909EA0116801306\n"));
+test "midnight rollover is kept" {
+    try expectRoundTrip("B2359594549164N00614910EA0117001308\n" ++
+        "B0000004549168N00614909EA0116801306\n");
 }
 
 test "negative altitudes" {

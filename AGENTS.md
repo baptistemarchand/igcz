@@ -4,9 +4,10 @@ IGCZ: a compact, byte-exact encoding of IGC flight logs (paragliding GPS tracks)
 
 ## Layout
 
+- `docs/`: `b-record-coding.html`, the coding of the fixes in version 6 explained with diagrams, and `v7-changes.html`, what the research version 7 changes (self-contained pages, no build). Shared by all implementations: update them when the coding changes.
 - `experiments/`: Python reference implementation and analysis tools. `igcz.py` defines the format.
 - `src/`: Zig library (`igcz.zig`) and CLI (`main.zig`). Must read and write the same files as the Python one.
-- `rust/`: Rust library (`src/lib.rs`, one file per Zig module) and CLI (`src/main.rs`), a port of `src/`. Must read and write the same files as the other two. Deflate is `miniz_oxide`; `decode` has a memory limit (1 GB by default) in place of the Zig allocator cap.
+- `rust/`: Rust library (`src/lib.rs`, one file per Zig module) and CLI (`src/main.rs`), a port of `src/`. Must read and write the same files as the other two. Deflate is `miniz_oxide`; `decode` has a memory limit (1 GB by default) in place of the Zig allocator cap. Experiments live behind the `research` feature (`src/research.rs`, `src/bin/`).
 - `web/`: static converter page for GitHub Pages, runs `src/wasm.zig` (built by `zig build wasm`, not committed).
 - `npm/`: the `@baptistemrchnd/igcz` npm package, a JS wrapper around the same wasm (`npm run build` there embeds it, `npm test` cross-checks with the Zig CLI). Its `version` must equal the release tag.
 - `python/`: the `igcz` PyPI package, a `ctypes` wrapper around `src/capi.zig`. `hatch_build.py` builds one wheel per platform (`IGCZ_TARGET`). Its `version` must equal the release tag. Wheels only, no sdist.
@@ -34,11 +35,13 @@ cd experiments && python3 bench.py --corpus --sample 1000   # results/corpus/sum
 
 ## Format rules
 
+- On the `v7-research` branch every implementation also reads version 7 and writes it on request (`encodeV7`, `encode_v7`, `encode --v7`); `encode` stays on version 6. Its starting odds are `experiments/prefill_v7.bin`: part of the format, embedded by Zig (`build.zig`), Rust and Python. `cd rust && cargo run --release --features research --bin prefill_alt` writes it, then `--bin corpus_v7` must be run again.
+- Version 7 must give the same coded bytes in the three implementations: the test "same bytes in every implementation" exists in each, on the same flight. A Zig, Rust or Python round trip alone does not show a difference between them.
 - Decoding must give back the exact input bytes, whatever the input. Anything not a regular B-line is kept as raw text.
 - Any change to the format or to `primer.txt` needs a new `VERSION` in `igcz.py` and `version` in `src/igcz.zig`.
 - A change goes into the three implementations (Python, Zig, Rust), then gets a cross-check: Python files decode in Zig and Zig files decode in Python, on a corpus sample.
 - Encoded files are not byte-identical between implementations: the deflate of Zig and of Rust (`miniz_oxide`) differ from zlib (Zig about 0.1% bigger, Rust under 0.01%). Compare by decoding, not by bytes.
-- Midnight rollover (time jumps back more than 12 h) is refused on purpose. Negative altitudes are supported.
+- The clock may jump back, by a few seconds or past midnight UTC: no flight is refused for its times. Negative altitudes are supported.
 - The Zig encoder mirrors Python's lenient `int()` (`pyInt`) so both pick the same extension layout.
 
 ## Workflow

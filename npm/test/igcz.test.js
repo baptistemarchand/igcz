@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { gunzipSync } from "node:zlib";
-import { IgczError, decode, encode, version } from "../index.js";
+import { IgczError, decode, encode, encodeV7, version } from "../index.js";
 
 const root = new URL("../../", import.meta.url).pathname;
 
@@ -32,6 +32,14 @@ test("round trip is byte exact", async () => {
   const igc = Buffer.from(synthetic());
   const packed = await encode(igc);
   assert.ok(packed.length < igc.length / 2);
+  assert.deepEqual(Buffer.from(await decode(packed)), igc);
+});
+
+test("the research version 7 round trips and is smaller", async () => {
+  const igc = Buffer.from(synthetic());
+  const packed = await encodeV7(igc);
+  assert.equal(packed[4], 7);
+  assert.ok(packed.length < (await encode(igc)).length);
   assert.deepEqual(Buffer.from(await decode(packed)), igc);
 });
 
@@ -72,5 +80,11 @@ test("files cross-decode with the Zig CLI", { skip: !existsSync(cli) && "zig-out
     // Zig encodes, npm decodes.
     assert.equal(spawnSync(cli, ["encode", join(dir, "in.igc"), join(dir, "zig.igcz")]).status, 0);
     assert.deepEqual(Buffer.from(await decode(readFileSync(join(dir, "zig.igcz")))), igc);
+    // The same two ways with the research version 7.
+    writeFileSync(join(dir, "npm.igcz"), await encodeV7(igc));
+    assert.equal(spawnSync(cli, ["decode", join(dir, "npm.igcz"), join(dir, "out7.igc")]).status, 0);
+    assert.deepEqual(readFileSync(join(dir, "out7.igc")), igc);
+    assert.equal(spawnSync(cli, ["encode", "--v7", join(dir, "in.igc"), join(dir, "zig7.igcz")]).status, 0);
+    assert.deepEqual(Buffer.from(await decode(readFileSync(join(dir, "zig7.igcz")))), igc);
   }
 });

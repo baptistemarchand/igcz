@@ -12,6 +12,8 @@ publish = false
 default = ["cli"]
 # The command line tool. Library users can turn it off: `default-features = false`.
 cli = ["dep:rayon", "dep:flate2"]
+# Experiments on the coder: `cargo run --release --features research --bin joint` (or `corpus_v7`).
+research = ["dep:rayon"]
 
 [dependencies]
 miniz_oxide = "0.9"
@@ -22,6 +24,26 @@ flate2 = { version = "1", optional = true }
 name = "igcz"
 path = "src/main.rs"
 required-features = ["cli"]
+
+[[bin]]
+name = "corpus_v7"
+path = "src/bin/corpus_v7.rs"
+required-features = ["research"]
+
+[[bin]]
+name = "joint"
+path = "src/bin/joint.rs"
+required-features = ["research"]
+
+[[bin]]
+name = "timestep"
+path = "src/bin/timestep.rs"
+required-features = ["research"]
+
+[[bin]]
+name = "prefill_alt"
+path = "src/bin/prefill_alt.rs"
+required-features = ["research"]
 
 [profile.release]
 lto = true
