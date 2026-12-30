@@ -8,6 +8,7 @@ const usage =
     \\usage:
     \\  igcz encode <in.igc> <out.igcz>
     \\  igcz decode <in.igcz> <out.igc>
+    \\                                   for both, `-` reads the standard input or writes the standard output
     \\  igcz decode <folder> <out folder>
     \\                                   same tree with every .igcz decoded to .igc, other files copied
     \\  igcz check <file or folder>...   round trip every file (.igc, or .gz holding an .igc),
@@ -21,7 +22,7 @@ pub fn main(init: std.process.Init) !u8 {
     const args = try init.minimal.args.toSlice(init.arena.allocator());
     const cwd = std.Io.Dir.cwd();
 
-    if (args.len == 4 and std.mem.eql(u8, args[1], "decode") and isFolder(io, cwd, args[2])) {
+    if (args.len == 4 and std.mem.eql(u8, args[1], "decode") and !isDash(args[2]) and isFolder(io, cwd, args[2])) {
         var buf: [256]u8 = undefined;
         // Not `writer`: it writes from offset 0, over what a shared log file already holds.
         var stderr = Io.File.stderr().writerStreaming(io, &buf);
@@ -35,14 +36,14 @@ pub fn main(init: std.process.Init) !u8 {
         return if (totals.failed > 0) 1 else 0;
     }
     if (args.len == 4 and (std.mem.eql(u8, args[1], "encode") or std.mem.eql(u8, args[1], "decode"))) {
-        const input = try cwd.readFileAlloc(io, args[2], gpa, .unlimited);
+        const input = readInput(gpa, io, cwd, args[2]) catch |err| return fail(args[2], err);
         defer gpa.free(input);
         const output = if (args[1][0] == 'e')
             igcz.encode(gpa, input) catch |err| return fail(args[2], err)
         else
             igcz.decode(gpa, input) catch |err| return fail(args[2], err);
         defer gpa.free(output);
-        try cwd.writeFile(io, .{ .sub_path = args[3], .data = output });
+        writeOutput(io, cwd, args[3], output) catch |err| return fail(args[3], err);
         return 0;
     }
     if (args.len >= 3 and std.mem.eql(u8, args[1], "check")) {
@@ -70,6 +71,27 @@ pub fn main(init: std.process.Init) !u8 {
 fn fail(path: []const u8, err: anyerror) u8 {
     std.debug.print("ERROR {s}: {t}\n", .{ path, err });
     return 1;
+}
+
+/// `-` stands for the standard input or output.
+fn isDash(path: []const u8) bool {
+    return std.mem.eql(u8, path, "-");
+}
+
+fn readInput(gpa: Allocator, io: Io, cwd: Io.Dir, path: []const u8) ![]u8 {
+    if (!isDash(path)) return cwd.readFileAlloc(io, path, gpa, .unlimited);
+    var buf: [4096]u8 = undefined;
+    // Not `reader`: it reads from offset 0, whatever was already read of a redirected file.
+    var stdin = Io.File.stdin().readerStreaming(io, &buf);
+    return stdin.interface.allocRemaining(gpa, .unlimited) catch |err| switch (err) {
+        error.ReadFailed => return stdin.err.?,
+        else => |e| return e,
+    };
+}
+
+fn writeOutput(io: Io, cwd: Io.Dir, path: []const u8, data: []const u8) !void {
+    if (!isDash(path)) return cwd.writeFile(io, .{ .sub_path = path, .data = data });
+    try Io.File.stdout().writeStreamingAll(io, data);
 }
 
 fn isFolder(io: Io, cwd: Io.Dir, path: []const u8) bool {
