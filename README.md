@@ -79,6 +79,7 @@ Or build it from source:
 cd rust && cargo build --release      # writes rust/target/release/igcz
 ./target/release/igcz encode flight.igc flight.igcz
 ./target/release/igcz decode flight.igcz flight.igc
+./target/release/igcz decode - - < flight.igcz | grep ^HF   # - is the standard input or output
 ./target/release/igcz decode flights/ decoded/   # a whole folder, on all processors
 ./target/release/igcz check flights/              # round trip every file, print sizes and speed
 ```
@@ -131,6 +132,7 @@ It installs to `~/.local/bin` (set `IGCZ_INSTALL_DIR` to change it, `IGCZ_VERSIO
 zig build -Doptimize=ReleaseFast
 ./zig-out/bin/igcz encode flight.igc flight.igcz
 ./zig-out/bin/igcz decode flight.igcz flight.igc
+./zig-out/bin/igcz decode - - < flight.igcz | grep ^HF   # - is the standard input or output
 ./zig-out/bin/igcz decode flights/ decoded/   # a whole folder, on all processors
 ./zig-out/bin/igcz check flights/              # round trip every file, print sizes and speed
 ```

@@ -27,7 +27,7 @@ fn main() -> ExitCode {
     let args: Vec<OsString> = std::env::args_os().collect();
     let command = args.get(1).and_then(|c| c.to_str()).unwrap_or("");
 
-    if args.len() == 4 && command == "decode" && Path::new(&args[2]).is_dir() {
+    if args.len() == 4 && command == "decode" && args[2] != "-" && Path::new(&args[2]).is_dir() {
         let (input, output) = (Path::new(&args[2]), Path::new(&args[3]));
         let mut log = io::stderr();
         return match decode_folder(input, output, &mut log) {
